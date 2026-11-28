@@ -4,12 +4,15 @@
 Handle the existence of a directory.
 """
 
+import logging
 import os
 import shutil
 from datetime import datetime
 from pathlib import Path
 from textwrap import dedent
 from .check_var_valid_value import check_var_valid_value
+
+logger = logging.getLogger(__name__)
 
 
 def handle_preexisting_path(path, method):
@@ -81,22 +84,26 @@ def _handle_symlink(path, method):
         raise ValueError(f"Not a symbolic link: {path}")
     target = os.readlink(path)
     if method == "delete":
-        print(
-            f"""
-            Specified directory or file is a symbolic link:
-                {path} -> {target}
-            Removing the link (but not its target)"""
+        logger.info(
+            dedent(
+                f"""
+                Specified directory or file is a symbolic link:
+                    {path} -> {target}
+                Removing the link (but not its target)."""
+            )
         )
         path.unlink()
     elif method == "rename":
         suffix = datetime.now().strftime("_old_%Y%m%d_%H%M%S")
         new_path = path.parent / (path.name + suffix)
-        print(
-            f"""
-            Specified directory or file is a symbolic link:
-                {path} -> {target}
-            Renaming the link (but not its target) to:
-                {new_path}"""
+        logger.info(
+            dedent(
+                f"""
+                Specified directory or file is a symbolic link:
+                    {path} -> {target}
+                Renaming the link (but not its target) to:
+                    {new_path}"""
+            )
         )
         path.rename(new_path)
     elif method == "quit":
@@ -138,6 +145,14 @@ def _handle_real_path(path, method):
         # passes them to _handle_symlink() instead).  Also, shutil.rmtree(),
         # used below for a real directory, would raise OSError if it were
         # given a link, but again, that cannot happen here.
+        logger.info(
+            dedent(
+                f"""
+                Specified directory or file already exists:
+                    {path}
+                Deleting it."""
+            )
+        )
         if path.is_dir():
             shutil.rmtree(path)
         else:
@@ -147,12 +162,14 @@ def _handle_real_path(path, method):
         now = datetime.now()
         suffix = now.strftime("_old_%Y%m%d_%H%M%S")
         new_path = path.parent / (path.name + suffix)
-        print(
-            f"""
-            Specified directory or file already exists:
-                {path}
-            Moving (renaming) preexisting directory or file to:
-                {new_path}"""
+        logger.info(
+            dedent(
+                f"""
+                Specified directory or file already exists:
+                    {path}
+                Moving (renaming) it to:
+                    {new_path}"""
+            )
         )
         path.rename(new_path)
     elif method == "quit":
