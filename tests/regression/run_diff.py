@@ -188,7 +188,7 @@ def read_args() -> argparse.Namespace:
                         help="If set, log to the terminal (standard output) instead of a file")
     parser.add_argument("-d", "--debug", action="store_true",
                         help="Log information about files that were skipped or had no differences")
-    parser.add_argument("-t", "--tests", type=str, nargs="*",default=["all"],
+    parser.add_argument("-t", "--tests", type=str, nargs="+",default=["all"],
                         help="Defines tests to diff (default: all)."
                              " Matches format expected by run_we2e_tests.py script.")
     args = parser.parse_args()

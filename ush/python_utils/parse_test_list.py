@@ -105,8 +105,18 @@ def get_we2e_test_name_from_config_path(filename) -> Optional[str]:
         return name[len(TEST_FILE_PREFIX):-len(TEST_FILE_SUFFIX)]
     return None
 
-def get_pretty_list(test_list):
-    return "\n".join(str(x) for x in test_list)
+def get_pretty_list(test_list, indent_by=0):
+    """
+    Returns the items of a list as a string, one item per line.
+
+    Args:
+        test_list (list): Items to include; each is converted with str().
+        indent_by (int): Number of spaces to put before each item (default 0).
+
+    Returns:
+        str: The items, separated by newlines (with no trailing newline).
+    """
+    return "\n".join(" " * indent_by + str(x) for x in test_list)
 
 def get_we2e_tests_to_run_from_tests_arg(args_tests, names_only=False):
     tests_to_check = _get_requested_we2e_test_names_from_tests_arg(args_tests)
@@ -116,60 +126,79 @@ def get_we2e_tests_to_run_from_tests_arg(args_tests, names_only=False):
     return tests_to_run
 
 def _get_requested_we2e_test_names_from_tests_arg(args_tests):
-    # If args.tests is a list of length more than one, we assume it is a list of test names
+    # If args_tests is a list containing more than one element, we assume it is
+    # a list of test names.
     if len(args_tests) > 1:
-        logging.debug(f"User specified a list of tests:\n{args_tests}")
-        return args_tests
+        test_names = args_tests
+        logging.debug(f"Requested tests are:\n{get_pretty_list(test_names, indent_by=2)}")
+        return test_names
 
-    # First see if args.tests is a valid test name
-    user_spec_tests = args_tests
-    logging.debug(f"Checking if {user_spec_tests} is a valid test name")
-    match = _get_we2e_test_config_path_from_name(user_spec_tests[0])
+    # Since at this point args_tests is a list of length 1, save that element in
+    # a new variable.
+    user_spec_test = args_tests[0]
+
+    # If user_spec_test is a valid test name, return a list containing only that
+    # name.
+    logging.debug(f"Checking if '{user_spec_test}' is a valid WE2E test name...")
+    match = _get_we2e_test_config_path_from_name(user_spec_test)
     if match:
-        return user_spec_tests
+        test_names = [user_spec_test]
+        logging.debug(f"Requested tests are:\n{get_pretty_list(test_names, indent_by=2)}")
+        return test_names
 
-    # If not a valid test name, check if it is a test suite
-    logging.debug(f"Checking if {user_spec_tests} is a valid test suite")
-    if user_spec_tests[0] == "all":
-        tests_to_check = _get_we2e_test_names_from_config_paths(get_we2e_test_config_rel_paths())
-        logging.debug(f"Will check all tests:\n{tests_to_check}")
-        return tests_to_check
-
+    # If user_spec_test is not a valid test name, check if it's a test category,
+    # i.e. one of the subdirectories of REPO_WE2E_TESTS_DIR/test_configs.  If
+    # so, return the names of all the tests in that category.
+    logging.debug(f"Checking if '{user_spec_test}' is a valid WE2E test category...")
     test_categ_names = _get_we2e_test_categ_names()
-    if user_spec_tests[0] in test_categ_names:
-        # If a subdirectory under test_configs/ is specified, run all
-        # tests in that directory
+    if user_spec_test in test_categ_names:
         logging.debug(
-            f"{user_spec_tests[0]} is one of the testing directories:\n{test_categ_names}"
+            f"'{user_spec_test}' is one of the available WE2E test categories:\n"
+            f"{get_pretty_list(test_categ_names, indent_by=2)}"
         )
         logging.debug(
-            f"Will run all tests in test_configs/{user_spec_tests[0]}"
+            f"Will run all tests in:\n  {REPO_WE2E_TESTS_DIR}/test_configs/{user_spec_test}"
         )
-        tests_in_dir = get_we2e_test_config_rel_paths(user_spec_tests[0])
-        return _get_we2e_test_names_from_config_paths(tests_in_dir)
+        tests_in_dir = get_we2e_test_config_rel_paths(user_spec_test)
+        test_names = _get_we2e_test_names_from_config_paths(tests_in_dir)
+        logging.debug(f"Requested tests are:\n{get_pretty_list(test_names, indent_by=2)}")
+        return test_names
 
-    # If we have gotten this far then the only option left for user_spec_tests is a
-    # file containing test names
+    # If user_spec_test is neither a valid test name nor a test category,
+    # check if it is a file containing test names.  If so, return the
+    # lines in that file.
     logging.debug(
-        f"Checking if {user_spec_tests} is a file containing test names"
+        f"Checking if '{user_spec_test}' is a file containing WE2E test names..."
     )
-    if not Path(user_spec_tests[0]).is_file():
-        raise FileNotFoundError(
-            dedent(
-                f"""
-        The specified 'tests' argument '{user_spec_tests}'
-        does not appear to be a valid test name, a valid test suite, a subdirectory
-        under test_configs/, or a file containing valid test names.
+    if Path(user_spec_test).is_file():
+        with open(user_spec_test, encoding="utf-8") as f:
+            test_names = [x.rstrip() for x in f]
+        logging.debug(f"Requested tests are:\n{get_pretty_list(test_names, indent_by=2)}")
+        return test_names
 
-        Check your inputs and try again.
-        """
-            )
+    # If user_spec_test is "all", return the names of all the WE2E tests in
+    # REPO_WE2E_TESTS_DIR/test_configs.
+    logging.debug(f"Checking if '{user_spec_test}' is set to 'all'...")
+    if user_spec_test == "all":
+        logging.debug(
+            f"Will run all WE2E tests in:\n  {REPO_WE2E_TESTS_DIR}/test_configs"
         )
+        test_names = _get_we2e_test_names_from_config_paths(get_we2e_test_config_rel_paths())
+        logging.debug(f"Requested tests are:\n{get_pretty_list(test_names, indent_by=2)}")
+        return test_names
 
-    # read file to get list of files to check
-    with open(user_spec_tests[0], encoding="utf-8") as f:
-        tests_to_check = [x.rstrip() for x in f]
-    return tests_to_check
+    raise FileNotFoundError(
+        dedent(
+            f"""
+    The specified '--tests' argument '{user_spec_test}'
+    does not appear to be a valid test name, a test category (i.e. a
+    subdirectory of test_configs/), a file containing valid test names, or
+    "all".
+
+    Check your inputs and try again.
+    """
+        )
+    )
 
 def _get_we2e_test_names_from_config_paths(test_list) -> list[str]:
     test_names = []
