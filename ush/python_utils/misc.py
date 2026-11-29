@@ -56,3 +56,16 @@ def dict_find(user_dict, substring):
 
     return False
 
+
+def get_pretty_list(items, indent_by=0):
+    """
+    Returns the items of a list as a string, one item per line.
+
+    Args:
+        items (list): Items to include; each is converted with str().
+        indent_by (int): Number of spaces to put before each item (default 0).
+
+    Returns:
+        str: The items, separated by newlines (with no trailing newline).
+    """
+    return "\n".join(" " * indent_by + str(item) for item in items)

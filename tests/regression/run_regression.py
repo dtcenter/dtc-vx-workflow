@@ -67,7 +67,7 @@ def read_args() -> argparse.Namespace:
                         help=f"Directory to run regression tests (default: {DEFAULT_REGRESSION_DIR})")
     parser.add_argument("--clone_https", action="store_true",
                         help="Clone via https instead of ssh", )
-    parser.add_argument("-t", "--tests", type=str, nargs="*",default=["all"],
+    parser.add_argument("-t", "--tests", type=str, nargs="+",default=["all"],
                         help="Defines tests to run (default: all)."
                              " Matches format expected by run_we2e_tests.py script.")
     args = parser.parse_args()

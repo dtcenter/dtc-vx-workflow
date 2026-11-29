@@ -16,6 +16,7 @@ import shutil
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import python_utils as util
 
@@ -127,11 +128,11 @@ class Testing(unittest.TestCase):
             "regional_workflow", util.get_ini_value(cfg, "regional_workflow", "repo_url")
         )
 
-    def test_parse_test_list_get_test_name(self):
+    def test_parse_we2e_test_list_get_we2e_test_name_from_config_path(self):
         """ Test extraction of WE2E test names from a list of file names.
             Some of the file names in the list have the expected form for
             a WE2E test configuration file (i.e. config.<test_name>.yaml)
-            while others do not.  In the latter case, get_test_name() should
+            while others do not.  In the latter case, get_we2e_test_name_from_config_path() should
             return None."""
         test_cases = [
             ("config.MET_verification.yaml", "MET_verification"),
@@ -145,135 +146,166 @@ class Testing(unittest.TestCase):
         ]
         for filename, expected in test_cases:
             with self.subTest(filename=filename):
-                self.assertEqual(util.get_test_name(filename), expected)
+                self.assertEqual(util.get_we2e_test_name_from_config_path(filename), expected)
 
-    def test_parse_test_list_get_tests_to_run(self):
-        """ Test parsing of different --tests arguments formats """
-        # get all existing tests from tests/WE2E/test_configs directory
-        test_configs_dir = Path(self.ushdir).parent / "tests" / "WE2E" / "test_configs"
-        test_categories = [f.name for f in os.scandir(test_configs_dir) if f.is_dir()]
-        we2e_tests = {}
-        for test_category in test_categories:
-            we2e_tests[test_category] = []
-            # Keep the test names of the items in the test category directory that
-            # are test configuration files.  get_test_name() returns None for items
-            # not named config.<test_name>.yaml (e.g. backups), and is_file() is
-            # False for e.g. subdirectories (but True for symbolic links to files).
-            for f in os.scandir(os.path.join(test_configs_dir, test_category)):
-                test_name = util.get_test_name(f.name)
-                if test_name and f.is_file():
-                    we2e_tests[test_category].append(test_name)
+    def test_parse_we2e_test_list_get_we2e_tests_to_run_from_tests_arg(self):
+        """ Test parsing of different --tests arguments formats.  The tests
+            are run on a temporary test_configs directory with its own test
+            configuration files, so that they do not depend on the WE2E tests
+            in the repository. """
 
-        total_test_num = sum(len(tests) for tests in we2e_tests.values())
-        all_tests = [item for tests in we2e_tests.values() for item in tests]
+        with tempfile.TemporaryDirectory(prefix="parse_we2e_test_list_space") as tmp_dir:
+            tmp_we2e_tests_dir = Path(tmp_dir)
+            test_configs_dir = tmp_we2e_tests_dir / "test_configs"
+            categ_a = test_configs_dir / "catA"
+            categ_b = test_configs_dir / "catB"
+            categ_a.mkdir(parents=True)
+            categ_b.mkdir()
+            # Test configuration files (the contents don't matter here)
+            for config_path in (categ_a / "config.a1.yaml", categ_a / "config.a2.yaml",
+                                categ_b / "config.b1.yaml"):
+                config_path.write_text("")
+            # Items that are not test configuration files
+            (categ_a / "config.a1.yaml.old01").write_text("")
+            (categ_a / "README.md").write_text("")
+            (categ_a / "config.notatest.yaml").mkdir()
 
-        # sub tests to run to test different values for --tests argument and their expected results
-        # each test contains:
-        # * name of the test to identify it if it fails
-        # * list of arguments to pass to the --tests argument
-        # * expected number of tests that were found
-        # * exception that is expected to be raised (set to None if no exception is expected)
-        # Note: number of expected tests for tests that raise exceptions are set to the expected
-        #  number of valid tests found if logic is revised to ignore/warn instead of error when a
-        #  bad value is provided, enhanced to support multiple test categories or categories in
-        #  file list files, etc. These tests are noted with "(not supported)" in the name.
+            all_test_names = ["a1", "a2", "b1"]
 
-        test_cases = [
-            (
-                "all",
-               ["all"],
-               total_test_num, None
-            ),
-            (
-                "single test",
-                 ["MET_verification_winter_wx"],
-                 1, None
-            ),
-            (
-                "single test invalid",
-                 ["pizza"],
-                 0, FileNotFoundError
-            ),
-            (
-                "single test file name (not supported)",
-                 ["config.MET_verification_winter_wx.yaml"],
-                 1, FileNotFoundError
-            ),
-            (
-                "multiple tests",
-                 ["MET_verification_winter_wx", "vx-det_multicyc_fcst-overlap_ncep-hrrr"],
-                 2, None
-            ),
-            (
-                "all tests listed out",
-                 all_tests,
-                 total_test_num, None
-            ),
-            (
-                "multiple tests one invalid",
-                 ["MET_verification_winter_wx", "pudding"],
-                 1, FileNotFoundError
-            ),
-            (
-                "subdirectory invalid",
-                 ["olives"],
-                 0, FileNotFoundError
-            ),
-            (
-                "2 subdirectories (not supported)",
-                 ["deterministic", "ensemble"],
-                 len(we2e_tests["deterministic"] + we2e_tests["ensemble"]), FileNotFoundError
-            ),
-        ]
+            # Each test case contains:
+            # * name of the test case, to identify it if it fails
+            # * list of arguments to pass to the --tests argument
+            # * expected (sorted) list of the names of the tests to run
+            # * exception that is expected to be raised (None if no exception
+            #   is expected; the expected results are then not checked)
+            test_cases = [
+                ("all", ["all"],
+                 ["a1", "a2", "b1"], None),
+                ("single test", ["a1"],
+                 ["a1"], None),
+                ("multiple tests", ["a1", "b1"],
+                 ["a1", "b1"], None),
+                ("duplicate test", ["a1", "a1"],
+                 ["a1"], None),
+                ("catA subdir", ["catA"],
+                 ["a1", "a2"], None),
+                ("catB subdir", ["catB"],
+                 ["b1"], None),
+                ("all tests listed out", all_test_names,
+                 ["a1", "a2", "b1"], None),
+                ("file path - all tests", [self.create_tmp_test_file(all_test_names)],
+                 ["a1", "a2", "b1"], None),
+                ("file path - blank and comment lines",
+                 [self.create_tmp_test_file(["b1", "", "# comment", "a2"])],
+                 ["a2", "b1"], None),
+                ("single test invalid", ["pizza"],
+                 None, FileNotFoundError),
+                ("single test file name (not supported)", ["config.a1.yaml"],
+                 None, FileNotFoundError),
+                ("multiple tests one invalid", ["a1", "pudding"],
+                 None, FileNotFoundError),
+                ("subdirectory invalid", ["olives"],
+                 None, FileNotFoundError),
+                ("non-test directory with a test-like name", ["notatest"],
+                 None, FileNotFoundError),
+                ("2 subdirectories (not supported)", ["catA", "catB"],
+                 None, FileNotFoundError),
+                ("file path - invalid test name",
+                 [self.create_tmp_test_file(["a1", "pizza"])],
+                 None, FileNotFoundError),
+                ("file path - category (not supported)",
+                 [self.create_tmp_test_file(["catA"])],
+                 None, FileNotFoundError),
+            ]
 
-        # add test cases for each subdirectory
-        # list of test names and temporary file containing list of test names
-        for test_cat, tests in we2e_tests.items():
-            test_cases.append((
-                f"{test_cat} subdir",
-                [test_cat],
-                len(tests), None
-            ))
-            test_cases.append((
-                f"file path - {test_cat} subdir",
-                [self.create_tmp_test_file(tests)],
-                len(tests), None
-            ))
+            # Point parse_we2e_test_list to the temporary test_configs
+            # directory created above, using mock.patch.object() from the
+            # unittest.mock module of the Python standard library.  This works
+            # as follows:
+            #
+            # * The module-level variables of parse_we2e_test_list.py (such as
+            #   REPO_WE2E_TESTS_DIR) are attributes of the module object
+            #   util.parse_we2e_test_list, i.e. entries in its dictionary
+            #   (util.parse_we2e_test_list.__dict__).
+            # * The functions in parse_we2e_test_list.py look up
+            #   REPO_WE2E_TESTS_DIR in that dictionary each time they use it
+            #   (not once, when they are defined), so changing the entry
+            #   changes what they see on their next call.
+            # * On entering the "with" block, mock.patch.object() saves the
+            #   current value of util.parse_we2e_test_list.REPO_WE2E_TESTS_DIR
+            #   and replaces it with tmp_we2e_tests_dir.  On leaving the
+            #   block, it restores the original value, also if the block is
+            #   left because of a failed assertion or an exception, so other
+            #   tests always see the original value.  In effect, it does the
+            #   following (with module = util.parse_we2e_test_list):
+            #
+            #     original = getattr(module, "REPO_WE2E_TESTS_DIR")
+            #     setattr(module, "REPO_WE2E_TESTS_DIR", tmp_we2e_tests_dir)
+            #     try:
+            #         ...  # the body of the "with" block
+            #     finally:
+            #         setattr(module, "REPO_WE2E_TESTS_DIR", original)
+            #
+            # This only works because parse_we2e_test_list.py reads
+            # REPO_WE2E_TESTS_DIR when its functions are called (e.g. in
+            # get_we2e_test_config_rel_paths() and
+            # _get_we2e_test_categ_names()), not only when the module is
+            # imported.  Also, the patch replaces the variable only in
+            # parse_we2e_test_list itself: a module that imported it with
+            # "from parse_we2e_test_list import REPO_WE2E_TESTS_DIR" would
+            # keep its own copy of the original value.
+            with mock.patch.object(util.parse_we2e_test_list, "REPO_WE2E_TESTS_DIR",
+                                   tmp_we2e_tests_dir):
+                # Test both options for the names_only argument; with
+                # names_only=False, get the names from the returned paths.
+                for names_only in (True, False):
+                    for name, inputs, expected, exception in test_cases:
+                        with self.subTest(msg=name, inputs=inputs, names_only=names_only):
+                            if exception:
+                                with self.assertRaises(exception):
+                                    util.get_we2e_tests_to_run_from_tests_arg(
+                                        inputs, names_only=names_only)
+                                # This "continue" will skip over the rest of the
+                                # "with self.subTest(...)" block and go on to
+                                # the next iteration of the for-loop
+                                # "for name, ... in test_cases:".
+                                continue
+                            results = util.get_we2e_tests_to_run_from_tests_arg(
+                                inputs, names_only=names_only)
+                            # With names_only=False, the results are paths.
+                            # Check that each one is a file in the temporary
+                            # test_configs tree (i.e. that the patch of
+                            # REPO_WE2E_TESTS_DIR took effect), then turn the
+                            # paths into test names for the comparison below.
+                            if not names_only:
+                                for config_abspath in results:
+                                    # Check that the absolute path of the config
+                                    # file starts with the temporary directory.
+                                    # This verifies that the patch of
+                                    # REPO_WE2E_TESTS_DIR by mock.patch.object()
+                                    # took effect.
+                                    self.assertTrue(
+                                        str(config_abspath).startswith(str(test_configs_dir)))
+                                    # Check that the path is that of an existing
+                                    # file (not, e.g., a directory).
+                                    self.assertTrue(Path(config_abspath).is_file())
+                                # Get the test names from the paths.
+                                results = [util.get_we2e_test_name_from_config_path(r)
+                                           for r in results]
+                            self.assertEqual(sorted(results), expected)
 
-        # name of file path using temporary files
-        test_cases.append((
-            "file path - all tests",
-            [self.create_tmp_test_file(all_tests)],
-            total_test_num, None
-        ))
-
-        # file path that contains an invalid test name
-        test_cases.append((
-            "file path - invalid test name",
-            [self.create_tmp_test_file(["MET_verification_winter_wx", "pizza"])],
-            1, FileNotFoundError
-        ))
-
-        # file path that contains a test category (not supported)
-        test_cases.append((
-            "file path - category (not supported)",
-            [self.create_tmp_test_file(["deterministic"])],
-            len(we2e_tests["deterministic"]), FileNotFoundError
-        ))
-
-        # test both options for names_only argument to get_tests_to_run function
-        for names_only in (True, False):
-            for name, inputs, expected, exception in test_cases:
-                with self.subTest(msg=name, inputs=inputs, expected=expected):
-                    if exception:
-                        with self.assertRaises(exception):
-                            util.get_tests_to_run(inputs, names_only=names_only)
-                    else:
-                        actual_results = util.get_tests_to_run(inputs, names_only=names_only)
-                        self.assertEqual(len(actual_results), expected)
-                        if not names_only:
-                            for result in actual_results:
-                                self.assertIn(str(test_configs_dir), str(result))
+    def test_parse_we2e_test_list_repo_tests(self):
+        """ Test that the list of all WE2E tests in the repository can be
+            obtained, and that each test in it has a configuration file.  (The
+            parsing of the --tests argument is tested more thoroughly in
+            test_parse_we2e_test_list_get_we2e_tests_to_run_from_tests_arg.) """
+        test_configs_dir = self.ushdir.parent / "tests" / "WE2E" / "test_configs"
+        config_abspaths = util.get_we2e_tests_to_run_from_tests_arg(["all"])
+        self.assertGreater(len(config_abspaths), 0)
+        for config_abspath in config_abspaths:
+            self.assertTrue(str(config_abspath).startswith(str(test_configs_dir)))
+            self.assertTrue(Path(config_abspath).is_file())
+            self.assertIsNotNone(util.get_we2e_test_name_from_config_path(config_abspath))
 
     def create_tmp_test_file(self, contents: list) -> str:
         """Helper to create a temporary file and automatically schedule its deletion."""

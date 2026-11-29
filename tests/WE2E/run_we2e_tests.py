@@ -26,7 +26,7 @@ from uwtools.api.config import get_yaml_config
 
 # pylint: disable=wrong-import-order, wrong-import-position
 from generate_wflow import generate_wflow
-from python_utils import check_python_version, get_tests_to_run, get_pretty_list
+from python_utils import check_python_version, get_we2e_tests_to_run_from_tests_arg, get_pretty_list
 
 def run_we2e_tests(args) -> None:
     """Runs the Workflow End-to-End (WE2E) tests selected by the user
@@ -51,7 +51,7 @@ def run_we2e_tests(args) -> None:
         logging.info("Derecho requires 60 second delay between calls to rocotorun")
         args.delay=60
 
-    tests_to_run = get_tests_to_run(args.tests)
+    tests_to_run = get_we2e_tests_to_run_from_tests_arg(args.tests)
 
     pretty_list = get_pretty_list(tests_to_run)
     logging.info(f"Will run {len(tests_to_run)} tests:\n{pretty_list}")
@@ -259,8 +259,8 @@ if __name__ == "__main__":
         "-t",
         "--tests",
         type=str,
-        nargs="*",
-        help="""Can be one of three options (in order of priority):
+        nargs="+",
+        help="""Can be one of the following options (in order of priority):
     1. A test name or list of test names.
     2. A subdirectory name under test_configs/
     3. The name of a file (full or relative path) containing a list of test names.
