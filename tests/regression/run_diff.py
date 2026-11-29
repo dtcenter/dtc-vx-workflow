@@ -16,7 +16,7 @@ from regression_common import DEFAULT_REGRESSION_DIR, NOT_RUN
 USH_DIR = Path(__file__).absolute().parents[2] / "ush"
 sys.path.insert(0, str(USH_DIR))
 
-from python_utils.parse_test_list import get_we2e_tests_to_run_from_tests_arg, get_pretty_list
+from python_utils.parse_we2e_test_list import get_we2e_tests_to_run_from_tests_arg, get_pretty_list
 
 # class to store test results - status and any details regarding differences
 @dataclass

@@ -45,7 +45,7 @@ from .metplus_conf_utils import (
     merge_field_configs
 )
 from .eval_metplus_tmpl import eval_metplus_timestr_tmpl, eval_metplus_dt_tmpl
-from .parse_test_list import (
+from .parse_we2e_test_list import (
     get_we2e_tests_to_run_from_tests_arg,
     get_pretty_list,
     get_we2e_test_name_from_config_path,
