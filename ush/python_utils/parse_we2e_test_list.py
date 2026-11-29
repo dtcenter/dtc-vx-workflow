@@ -17,6 +17,8 @@ from textwrap import dedent
 from pathlib import Path
 from typing import Optional
 
+from .misc import get_pretty_list
+
 REPO_WE2E_TESTS_DIR = Path(__file__).absolute().parents[2] / "tests" / "WE2E"
 
 # Test configuration files are named {TEST_FILE_PREFIX}<test_name>{TEST_FILE_SUFFIX}.
@@ -111,19 +113,6 @@ def get_we2e_test_name_from_config_path(config_path) -> Optional[str]:
             and len(config_fn) > len(TEST_FILE_PREFIX) + len(TEST_FILE_SUFFIX)):
         return config_fn[len(TEST_FILE_PREFIX):-len(TEST_FILE_SUFFIX)]
     return None
-
-def get_pretty_list(items, indent_by=0):
-    """
-    Returns the items of a list as a string, one item per line.
-
-    Args:
-        items (list): Items to include; each is converted with str().
-        indent_by (int): Number of spaces to put before each item (default 0).
-
-    Returns:
-        str: The items, separated by newlines (with no trailing newline).
-    """
-    return "\n".join(" " * indent_by + str(item) for item in items)
 
 def get_we2e_tests_to_run_from_tests_arg(args_tests, names_only=False):
     """

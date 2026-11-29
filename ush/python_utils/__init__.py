@@ -1,4 +1,4 @@
-from .misc import find_pattern_in_str, find_pattern_in_file, dict_find
+from .misc import find_pattern_in_str, find_pattern_in_file, dict_find, get_pretty_list
 from .check_for_preexist_dir_file import check_for_preexist_dir_file
 from .check_python_version import check_python_version
 from .check_var_valid_value import check_var_valid_value
@@ -44,7 +44,6 @@ from .metplus_conf_utils import render_metplus_confs, make_var_list, make_enspro
 from .eval_metplus_tmpl import eval_metplus_timestr_tmpl, eval_metplus_dt_tmpl
 from .parse_we2e_test_list import (
     get_we2e_tests_to_run_from_tests_arg,
-    get_pretty_list,
     get_we2e_test_name_from_config_path,
 )
 from .ensmem_info import EnsmemInfo, get_ensmem_info
