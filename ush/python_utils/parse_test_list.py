@@ -38,7 +38,7 @@ def _glob_test_files(pattern):
 ALL_TESTS = _glob_test_files(CONFIG_YAML_GLOB)
 TEST_DIRS = next(os.walk(os.path.join(TESTS_WE2E_DIR, "test_configs")))[1]
 
-def get_test_name(filename) -> Optional[str]:
+def get_we2e_test_name_from_config_path(filename) -> Optional[str]:
     """
     Gets the name of a test from the name of its configuration file
 
@@ -60,14 +60,14 @@ def get_test_name(filename) -> Optional[str]:
 def get_pretty_list(test_list):
     return "\n".join(str(x) for x in test_list)
 
-def get_tests_to_run(args_tests, names_only=False):
-    tests_to_check = _get_tests_to_check(args_tests)
-    tests_to_run = _check_tests(tests_to_check)
+def get_we2e_tests_to_run_from_tests_arg(args_tests, names_only=False):
+    tests_to_check = _get_requested_we2e_test_names_from_tests_arg(args_tests)
+    tests_to_run = _get_unique_we2e_test_config_paths_from_names(tests_to_check)
     if names_only:
-        return _get_test_names(tests_to_run)
+        return _get_we2e_test_names_from_config_paths(tests_to_run)
     return tests_to_run
 
-def _get_tests_to_check(args_tests):
+def _get_requested_we2e_test_names_from_tests_arg(args_tests):
     # If args.tests is a list of length more than one, we assume it is a list of test names
     if len(args_tests) > 1:
         logging.debug(f"User specified a list of tests:\n{args_tests}")
@@ -76,14 +76,14 @@ def _get_tests_to_check(args_tests):
     # First see if args.tests is a valid test name
     user_spec_tests = args_tests
     logging.debug(f"Checking if {user_spec_tests} is a valid test name")
-    match = _check_test(user_spec_tests[0])
+    match = _get_we2e_test_config_path_from_name(user_spec_tests[0])
     if match:
         return user_spec_tests
 
     # If not a valid test name, check if it is a test suite
     logging.debug(f"Checking if {user_spec_tests} is a valid test suite")
     if user_spec_tests[0] == "all":
-        tests_to_check = _get_test_names(ALL_TESTS)
+        tests_to_check = _get_we2e_test_names_from_config_paths(ALL_TESTS)
         logging.debug(f"Will check all tests:\n{tests_to_check}")
         return tests_to_check
 
@@ -97,7 +97,7 @@ def _get_tests_to_check(args_tests):
             f"Will run all tests in test_configs/{user_spec_tests[0]}"
         )
         tests_in_dir = _glob_test_files(f"test_configs/{user_spec_tests[0]}/{TEST_FILE_GLOB}")
-        return _get_test_names(tests_in_dir)
+        return _get_we2e_test_names_from_config_paths(tests_in_dir)
 
     # If we have gotten this far then the only option left for user_spec_tests is a
     # file containing test names
@@ -122,10 +122,10 @@ def _get_tests_to_check(args_tests):
         tests_to_check = [x.rstrip() for x in f]
     return tests_to_check
 
-def _get_test_names(test_list) -> list[str]:
+def _get_we2e_test_names_from_config_paths(test_list) -> list[str]:
     test_names = []
     for f in test_list:
-        test_name = get_test_name(f)
+        test_name = get_we2e_test_name_from_config_path(f)
         if test_name:
             test_names.append(test_name)
         else:
@@ -133,7 +133,7 @@ def _get_test_names(test_list) -> list[str]:
 
     return test_names
 
-def _check_tests(tests: list) -> list:
+def _get_unique_we2e_test_config_paths_from_names(tests: list) -> list:
     """
     Checks that all tests in a provided list of tests are valid
 
@@ -146,7 +146,7 @@ def _check_tests(tests: list) -> list:
     logging.info("Checking that all tests are valid")
 
     # Check that there are no duplicate test filenames
-    _check_for_duplicate_tests()
+    _check_we2e_test_config_names_unique()
 
     tests_to_run = []
     for test in tests:
@@ -159,7 +159,7 @@ def _check_tests(tests: list) -> list:
                 f"Assuming line is a comment due to presence of '#' character:\n{test}"
             )
             continue
-        match = _check_test(test)
+        match = _get_we2e_test_config_path_from_name(test)
         if not match:
             raise FileNotFoundError(f"Could not find test {test}")
         tests_to_run.append(match)
@@ -184,7 +184,7 @@ def _check_tests(tests: list) -> list:
         tests_to_run = list(set(tests_to_run))
     return tests_to_run
 
-def _check_for_duplicate_tests():
+def _check_we2e_test_config_names_unique():
     testfilenames = []
     for testfile in ALL_TESTS:
         testfile = Path(testfile)
@@ -202,7 +202,7 @@ def _check_for_duplicate_tests():
             )
         testfilenames.append(testfile.name)
 
-def _check_test(test: str):
+def _get_we2e_test_config_path_from_name(test: str):
     """
     Checks that a string corresponds to a valid test name
 

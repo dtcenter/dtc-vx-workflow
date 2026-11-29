@@ -127,11 +127,11 @@ class Testing(unittest.TestCase):
             "regional_workflow", util.get_ini_value(cfg, "regional_workflow", "repo_url")
         )
 
-    def test_parse_test_list_get_test_name(self):
+    def test_parse_test_list_get_we2e_test_name_from_config_path(self):
         """ Test extraction of WE2E test names from a list of file names.
             Some of the file names in the list have the expected form for
             a WE2E test configuration file (i.e. config.<test_name>.yaml)
-            while others do not.  In the latter case, get_test_name() should
+            while others do not.  In the latter case, get_we2e_test_name_from_config_path() should
             return None."""
         test_cases = [
             ("config.MET_verification.yaml", "MET_verification"),
@@ -145,9 +145,9 @@ class Testing(unittest.TestCase):
         ]
         for filename, expected in test_cases:
             with self.subTest(filename=filename):
-                self.assertEqual(util.get_test_name(filename), expected)
+                self.assertEqual(util.get_we2e_test_name_from_config_path(filename), expected)
 
-    def test_parse_test_list_get_tests_to_run(self):
+    def test_parse_test_list_get_we2e_tests_to_run_from_tests_arg(self):
         """ Test parsing of different --tests arguments formats """
         # get all existing tests from tests/WE2E/test_configs directory
         test_configs_dir = Path(self.ushdir).parent / "tests" / "WE2E" / "test_configs"
@@ -155,12 +155,14 @@ class Testing(unittest.TestCase):
         we2e_tests = {}
         for test_category in test_categories:
             we2e_tests[test_category] = []
-            # Keep the test names of the items in the test category directory that
-            # are test configuration files.  get_test_name() returns None for items
-            # not named config.<test_name>.yaml (e.g. backups), and is_file() is
-            # False for e.g. subdirectories (but True for symbolic links to files).
+            # Keep the test names of the items in the test category
+            # directory that are test configuration files.
+            # get_we2e_test_name_from_config_path() returns None for items
+            # not named config.<test_name>.yaml (e.g. backups), and
+            # is_file() is False for e.g. subdirectories (but True for
+            # symbolic links to files).
             for f in os.scandir(os.path.join(test_configs_dir, test_category)):
-                test_name = util.get_test_name(f.name)
+                test_name = util.get_we2e_test_name_from_config_path(f.name)
                 if test_name and f.is_file():
                     we2e_tests[test_category].append(test_name)
 
@@ -261,15 +263,17 @@ class Testing(unittest.TestCase):
             len(we2e_tests["deterministic"]), FileNotFoundError
         ))
 
-        # test both options for names_only argument to get_tests_to_run function
+        # test both options for names_only argument to
+        # get_we2e_tests_to_run_from_tests_arg function
         for names_only in (True, False):
             for name, inputs, expected, exception in test_cases:
                 with self.subTest(msg=name, inputs=inputs, expected=expected):
                     if exception:
                         with self.assertRaises(exception):
-                            util.get_tests_to_run(inputs, names_only=names_only)
+                            util.get_we2e_tests_to_run_from_tests_arg(inputs, names_only=names_only)
                     else:
-                        actual_results = util.get_tests_to_run(inputs, names_only=names_only)
+                        actual_results = util.get_we2e_tests_to_run_from_tests_arg(
+                            inputs, names_only=names_only)
                         self.assertEqual(len(actual_results), expected)
                         if not names_only:
                             for result in actual_results:

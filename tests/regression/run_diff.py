@@ -16,7 +16,7 @@ from regression_common import DEFAULT_REGRESSION_DIR, NOT_RUN
 USH_DIR = Path(__file__).absolute().parents[2] / "ush"
 sys.path.insert(0, str(USH_DIR))
 
-from python_utils.parse_test_list import get_tests_to_run, get_pretty_list
+from python_utils.parse_test_list import get_we2e_tests_to_run_from_tests_arg, get_pretty_list
 
 # class to store test results - status and any details regarding differences
 @dataclass
@@ -53,7 +53,7 @@ def main():
     from metplus.util import diff_util
     diff_util.SKIP_KEYWORDS = SKIP_KEYWORDS
 
-    tests_to_diff = get_tests_to_run(args.tests, names_only=True)
+    tests_to_diff = get_we2e_tests_to_run_from_tests_arg(args.tests, names_only=True)
 
     msg = (
         "Running diff tests"
