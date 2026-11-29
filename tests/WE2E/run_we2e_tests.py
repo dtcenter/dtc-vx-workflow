@@ -259,8 +259,8 @@ if __name__ == "__main__":
         "-t",
         "--tests",
         type=str,
-        nargs="*",
-        help="""Can be one of three options (in order of priority):
+        nargs="+",
+        help="""Can be one of the following options (in order of priority):
     1. A test name or list of test names.
     2. A subdirectory name under test_configs/
     3. The name of a file (full or relative path) containing a list of test names.
