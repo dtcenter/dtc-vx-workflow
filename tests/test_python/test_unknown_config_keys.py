@@ -15,7 +15,7 @@ from textwrap import dedent
 from uwtools.api.config import get_yaml_config
 
 from python_utils import find_unknown_config_keys
-from python_utils.parse_test_list import ALL_TESTS
+from python_utils.parse_test_list import get_we2e_test_config_rel_paths
 from setup import check_for_unknown_keys
 
 TOP_DIR = Path(__file__).resolve().parents[2]
@@ -171,9 +171,9 @@ class TestCheckForUnknownKeys(unittest.TestCase):
         ush/configs) contain keys that are not workflow settings.  Each is checked with the
         machine file of the machine it sets (linux if it doesn't set one, as for the WE2E test
         configs in test_generate_wflow.py)."""
-        config_paths = [REPO_WE2E_TESTS_DIR / test for test in ALL_TESTS] + sorted(
-            (USH_DIR / "configs").rglob("*.yaml")
-        )
+        config_paths = [
+            REPO_WE2E_TESTS_DIR / test for test in get_we2e_test_config_rel_paths()
+        ] + sorted((USH_DIR / "configs").rglob("*.yaml"))
         self.assertNotEqual(config_paths, [])
         for config_path in config_paths:
             with self.subTest(config=str(config_path.relative_to(TOP_DIR))):
