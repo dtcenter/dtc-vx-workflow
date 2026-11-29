@@ -119,11 +119,32 @@ def get_pretty_list(test_list, indent_by=0):
     return "\n".join(" " * indent_by + str(x) for x in test_list)
 
 def get_we2e_tests_to_run_from_tests_arg(args_tests, names_only=False):
-    tests_to_check = _get_requested_we2e_test_names_from_tests_arg(args_tests)
-    tests_to_run = _get_unique_we2e_test_config_paths_from_names(tests_to_check)
+    """
+    Returns the WE2E tests specified by the --tests argument of
+    run_we2e_tests.py or run_diff.py.
+
+    Args:
+        args_tests (list[str]): Values of the --tests argument: one or more
+            test names, or a single test category, file containing test names
+            (one per line), or "all".
+        names_only (bool): If True, return the names of the tests instead of
+            the paths to their configuration files (default False).
+
+    Returns:
+        list: Absolute paths (as Path) to the configuration files of the
+            tests, or (if names_only is True) the names of the tests, with
+            duplicates removed.
+
+    Raises:
+        FileNotFoundError: If args_tests is not valid, or if a requested test
+            is not found.
+        ValueError: If two test configuration files have the same name.
+    """
+    test_names_requested = _get_requested_we2e_test_names_from_tests_arg(args_tests)
+    test_paths_to_run = _get_unique_we2e_test_config_paths_from_names(test_names_requested)
     if names_only:
-        return _get_we2e_test_names_from_config_paths(tests_to_run)
-    return tests_to_run
+        return _get_we2e_test_names_from_config_paths(test_paths_to_run)
+    return test_paths_to_run
 
 def _get_requested_we2e_test_names_from_tests_arg(args_tests):
     # If args_tests is a list containing more than one element, we assume it is
@@ -200,16 +221,30 @@ def _get_requested_we2e_test_names_from_tests_arg(args_tests):
         )
     )
 
-def _get_we2e_test_names_from_config_paths(test_list) -> list[str]:
-    test_names = []
-    for f in test_list:
-        test_name = get_we2e_test_name_from_config_path(f)
-        if test_name:
-            test_names.append(test_name)
-        else:
-            logging.debug(f"Skipping non-test file {Path(f).name}")
+def _get_we2e_test_names_from_config_paths(we2e_test_config_paths) -> list[str]:
+    """
+    Returns the names of the WE2E tests whose configuration file paths are given.
 
-    return test_names
+    A path whose file name does not have the form
+    {TEST_FILE_PREFIX}<test_name>{TEST_FILE_SUFFIX} is not that of a test
+    configuration file, so it is skipped (with a debug message).
+
+    Args:
+        we2e_test_config_paths (list): Paths (absolute or relative, as str or
+            Path) to WE2E test configuration files.
+
+    Returns:
+        list[str]: Names of the WE2E tests, in the same order as the paths.
+    """
+    we2e_test_names = []
+    for config_path in we2e_test_config_paths:
+        test_name = get_we2e_test_name_from_config_path(config_path)
+        if test_name:
+            we2e_test_names.append(test_name)
+        else:
+            logging.debug(f"Skipping non-test file {Path(config_path).name}")
+
+    return we2e_test_names
 
 def _get_unique_we2e_test_config_paths_from_names(tests: list) -> list:
     """
@@ -228,7 +263,8 @@ def _get_unique_we2e_test_config_paths_from_names(tests: list) -> list:
 
     tests_to_run = []
     for test in tests:
-        # Skip blank/empty testnames; this avoids failure if newlines or spaces are included
+        # Skip blank/empty testnames; this avoids failure if newlines or spaces
+        # are included.
         if not test or test.isspace():
             continue
         # Skip if string has an octothorpe
@@ -263,6 +299,19 @@ def _get_unique_we2e_test_config_paths_from_names(tests: list) -> list:
     return tests_to_run
 
 def _check_we2e_test_config_names_unique():
+    """
+    Checks that no two WE2E test configuration files under
+    REPO_WE2E_TESTS_DIR/test_configs have the same file name, i.e. that each
+    test name is used by only one test.
+
+    For example, if both test_configs/deterministic/config.foo.yaml and
+    test_configs/ensemble/config.foo.yaml existed, the test name "foo" would
+    not identify a single test.
+
+    Raises:
+        ValueError: If two such files have the same name (with their paths in
+            the error message).
+    """
     testfilenames = []
     for testfile in get_we2e_test_config_rel_paths():
         testfile = Path(testfile)
@@ -281,21 +330,23 @@ def _check_we2e_test_config_names_unique():
             )
         testfilenames.append(testfile.name)
 
-def _get_we2e_test_config_path_from_name(test: str):
+def _get_we2e_test_config_path_from_name(test_name: str) -> Optional[Path]:
     """
-    Checks that a string corresponds to a valid test name
+    Returns the path to the configuration file of a WE2E test, given its name.
 
     Args:
-        test (str): Potential test name
+        test_name (str): Possible name of a WE2E test (leading and trailing
+            white space is ignored).
 
     Returns:
-        config: Name of the test configuration file (empty string if no test file is found)
+        Path: Absolute path to the test's configuration file, i.e. the file
+            under REPO_WE2E_TESTS_DIR/test_configs named
+            {TEST_FILE_PREFIX}<test_name>{TEST_FILE_SUFFIX}, or None if there
+            is no such file.
     """
-    # potential test file for input test name
-    test_config = f"{TEST_FILE_PREFIX}{test.strip()}{TEST_FILE_SUFFIX}"
-    config = ""
-    for testfile in get_we2e_test_config_rel_paths():
-        if test_config in testfile:
-            logging.debug(f"found test {test}, testfile {testfile}")
-            config = REPO_WE2E_TESTS_DIR / Path(testfile)
-    return config
+    config_file_name = f"{TEST_FILE_PREFIX}{test_name.strip()}{TEST_FILE_SUFFIX}"
+    for config_rel_path in get_we2e_test_config_rel_paths():
+        if Path(config_rel_path).name == config_file_name:
+            logging.debug(f"Found test {test_name}, config file {config_rel_path}")
+            return REPO_WE2E_TESTS_DIR / config_rel_path
+    return None
