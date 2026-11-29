@@ -33,7 +33,7 @@ TEST_FILE_GLOB = f"{TEST_FILE_PREFIX}*{TEST_FILE_SUFFIX}"
 # config_path a path to that file; config_abspath is an absolute path and
 # config_relpath a path relative to REPO_WE2E_TESTS_DIR.
 
-def get_we2e_test_config_rel_paths(categ="**"):
+def get_we2e_test_config_rel_paths(categ="**") -> list[Path]:
     """
     Returns the paths, relative to REPO_WE2E_TESTS_DIR, to the test configuration
     files either in one WE2E test category (if categ is specified to be
@@ -78,8 +78,8 @@ def get_we2e_test_config_rel_paths(categ="**"):
             returned (without a warning or error).
 
     Returns:
-        paths: List of the paths (relative to REPO_WE2E_TESTS_DIR) of the test
-            configuration files found
+        paths: List of the paths (as Path objects, relative to
+            REPO_WE2E_TESTS_DIR) of the test configuration files found
     """
     pattern = f"test_configs/{categ}/{TEST_FILE_GLOB}"
     config_relpaths = []
@@ -91,7 +91,7 @@ def get_we2e_test_config_rel_paths(categ="**"):
         # exists and is a file (not a directory), and False otherwise (e.g.
         # for a broken link).
         if (REPO_WE2E_TESTS_DIR / config_relpath).is_file():
-            config_relpaths.append(config_relpath)
+            config_relpaths.append(Path(config_relpath))
     return config_relpaths
 
 def _get_we2e_test_categ_names():
@@ -335,7 +335,6 @@ def _check_we2e_test_config_names_unique():
     """
     config_fns = []
     for config_relpath in get_we2e_test_config_rel_paths():
-        config_relpath = Path(config_relpath)
         if config_relpath.name in config_fns:
             duplicate_config_relpaths = glob.glob(f"test_configs/**/{config_relpath.name}",
                                                   recursive=True, root_dir=REPO_WE2E_TESTS_DIR)
@@ -367,7 +366,7 @@ def _get_we2e_test_config_path_from_name(test_name: str) -> Optional[Path]:
     """
     config_fn = f"{TEST_FILE_PREFIX}{test_name.strip()}{TEST_FILE_SUFFIX}"
     for config_relpath in get_we2e_test_config_rel_paths():
-        if Path(config_relpath).name == config_fn:
+        if config_relpath.name == config_fn:
             logging.debug(f"Found test {test_name}, config file {config_relpath}")
             return REPO_WE2E_TESTS_DIR / config_relpath
     return None
