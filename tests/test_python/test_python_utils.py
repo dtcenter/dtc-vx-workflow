@@ -127,7 +127,7 @@ class Testing(unittest.TestCase):
             "regional_workflow", util.get_ini_value(cfg, "regional_workflow", "repo_url")
         )
 
-    def test_parse_test_list_get_we2e_test_name_from_config_path(self):
+    def test_parse_we2e_test_list_get_we2e_test_name_from_config_path(self):
         """ Test extraction of WE2E test names from a list of file names.
             Some of the file names in the list have the expected form for
             a WE2E test configuration file (i.e. config.<test_name>.yaml)
@@ -147,7 +147,7 @@ class Testing(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual(util.get_we2e_test_name_from_config_path(filename), expected)
 
-    def test_parse_test_list_get_we2e_tests_to_run_from_tests_arg(self):
+    def test_parse_we2e_test_list_get_we2e_tests_to_run_from_tests_arg(self):
         """ Test parsing of different --tests arguments formats """
         # get all existing tests from tests/WE2E/test_configs directory
         test_configs_dir = Path(self.ushdir).parent / "tests" / "WE2E" / "test_configs"

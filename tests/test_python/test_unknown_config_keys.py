@@ -15,7 +15,7 @@ from textwrap import dedent
 from uwtools.api.config import get_yaml_config
 
 from python_utils import find_unknown_config_keys
-from python_utils.parse_test_list import get_we2e_test_config_rel_paths
+from python_utils.parse_we2e_test_list import get_we2e_test_config_rel_paths
 from setup import check_for_unknown_keys
 
 TOP_DIR = Path(__file__).resolve().parents[2]

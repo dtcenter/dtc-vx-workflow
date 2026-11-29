@@ -12,7 +12,7 @@ from typing import Union
 from uwtools.api.config import get_yaml_config
 
 from python_utils import set_env_var
-from python_utils.parse_test_list import get_we2e_test_config_rel_paths
+from python_utils.parse_we2e_test_list import get_we2e_test_config_rel_paths
 from python_utils.vx_mask_files import VX_MASK_FILE_EXTENSIONS
 
 from generate_wflow import generate_wflow
