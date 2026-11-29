@@ -20,7 +20,7 @@ from setup import check_for_unknown_keys
 
 TOP_DIR = Path(__file__).resolve().parents[2]
 USH_DIR = TOP_DIR / "ush"
-WE2E_DIR = TOP_DIR / "tests" / "WE2E"
+REPO_WE2E_TESTS_DIR = TOP_DIR / "tests" / "WE2E"
 
 REF_CONFIG = {
     "workflow": {"FCST_LEN_HRS": 6, "taskgroups": ["parm/wflow/verify_det.yaml"]},
@@ -171,7 +171,7 @@ class TestCheckForUnknownKeys(unittest.TestCase):
         ush/configs) contain keys that are not workflow settings.  Each is checked with the
         machine file of the machine it sets (linux if it doesn't set one, as for the WE2E test
         configs in test_generate_wflow.py)."""
-        config_paths = [WE2E_DIR / test for test in ALL_TESTS] + sorted(
+        config_paths = [REPO_WE2E_TESTS_DIR / test for test in ALL_TESTS] + sorted(
             (USH_DIR / "configs").rglob("*.yaml")
         )
         self.assertNotEqual(config_paths, [])

@@ -17,7 +17,7 @@ from textwrap import dedent
 from pathlib import Path
 from typing import Optional
 
-TESTS_WE2E_DIR = Path(__file__).absolute().parents[2] / "tests" / "WE2E"
+REPO_WE2E_TESTS_DIR = Path(__file__).absolute().parents[2] / "tests" / "WE2E"
 
 # Test configuration files are named {TEST_FILE_PREFIX}<test_name>{TEST_FILE_SUFFIX}.
 TEST_FILE_PREFIX = "config."
@@ -28,15 +28,15 @@ CONFIG_YAML_GLOB = f"test_configs/**/{TEST_FILE_GLOB}"
 
 def _glob_test_files(pattern):
     """
-    Returns the paths (relative to TESTS_WE2E_DIR) of the files matching a glob
+    Returns the paths (relative to REPO_WE2E_TESTS_DIR) of the files matching a glob
     pattern.  Only files (including symbolic links to files) are returned, not
     e.g. directories whose names happen to match the pattern.
     """
-    return [f for f in glob.glob(pattern, recursive=True, root_dir=TESTS_WE2E_DIR)
-            if (TESTS_WE2E_DIR / f).is_file()]
+    return [f for f in glob.glob(pattern, recursive=True, root_dir=REPO_WE2E_TESTS_DIR)
+            if (REPO_WE2E_TESTS_DIR / f).is_file()]
 
 ALL_TESTS = _glob_test_files(CONFIG_YAML_GLOB)
-TEST_DIRS = next(os.walk(os.path.join(TESTS_WE2E_DIR, "test_configs")))[1]
+TEST_DIRS = next(os.walk(os.path.join(REPO_WE2E_TESTS_DIR, "test_configs")))[1]
 
 def get_we2e_test_name_from_config_path(filename) -> Optional[str]:
     """
@@ -189,7 +189,8 @@ def _check_we2e_test_config_names_unique():
     for testfile in ALL_TESTS:
         testfile = Path(testfile)
         if testfile.name in testfilenames:
-            duplicates = glob.glob(f"test_configs/**/{testfile.name}", recursive=True, root_dir=TESTS_WE2E_DIR)
+            duplicates = glob.glob(f"test_configs/**/{testfile.name}",
+                                   recursive=True, root_dir=REPO_WE2E_TESTS_DIR)
             raise ValueError(
                 dedent(
                     f"""
@@ -218,5 +219,5 @@ def _get_we2e_test_config_path_from_name(test: str):
     for testfile in ALL_TESTS:
         if test_config in testfile:
             logging.debug(f"found test {test}, testfile {testfile}")
-            config = TESTS_WE2E_DIR / Path(testfile)
+            config = REPO_WE2E_TESTS_DIR / Path(testfile)
     return config

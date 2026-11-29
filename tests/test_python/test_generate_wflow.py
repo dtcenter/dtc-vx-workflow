@@ -19,7 +19,7 @@ from generate_wflow import generate_wflow
 
 TEST_DIR = os.path.dirname(os.path.abspath(__file__))
 USH_DIR = os.path.join(TEST_DIR, "..", "..", "ush")
-WE2E_DIR = os.path.join(TEST_DIR, "..", "WE2E")
+REPO_WE2E_TESTS_DIR = os.path.join(TEST_DIR, "..", "WE2E")
 WFLOW_MASK_DIR = Path(TEST_DIR, "..", "..", "parm", "metplus", "vx_masks")
 class Testing(unittest.TestCase):
     """ Class to run the tests. """
@@ -29,10 +29,11 @@ class Testing(unittest.TestCase):
         the creation of an experiment directory. No jobs are submitted. """
 
         # ALL_TESTS is the list of WE2E test config files (paths relative to
-        # WE2E_DIR) that run_we2e_tests.py can run.  Using it here ensures that
-        # this test generates an experiment from each of those configs.
+        # REPO_WE2E_TESTS_DIR) that run_we2e_tests.py can run.  Using it here
+        # ensures that this test generates an experiment from each of those
+        # configs.
         for test in ALL_TESTS:
-            self._run_generate_wflow_test_(os.path.join(WE2E_DIR, test))
+            self._run_generate_wflow_test_(os.path.join(REPO_WE2E_TESTS_DIR, test))
 
     def setUp(self) -> None:
         set_env_var("DEBUG", False)
