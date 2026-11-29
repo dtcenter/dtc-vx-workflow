@@ -21,7 +21,9 @@ from .misc import get_pretty_list
 
 REPO_WE2E_TESTS_DIR = Path(__file__).absolute().parents[2] / "tests" / "WE2E"
 
-# Test configuration files are named {TEST_FILE_PREFIX}<test_name>{TEST_FILE_SUFFIX}.
+# Test configuration file names have the following form:
+#
+#     {TEST_FILE_PREFIX}<test_name>{TEST_FILE_SUFFIX}
 TEST_FILE_PREFIX = "config."
 TEST_FILE_SUFFIX = ".yaml"
 TEST_FILE_GLOB = f"{TEST_FILE_PREFIX}*{TEST_FILE_SUFFIX}"
@@ -80,10 +82,17 @@ def get_we2e_test_config_rel_paths(categ="**"):
             configuration files found
     """
     pattern = f"test_configs/{categ}/{TEST_FILE_GLOB}"
-    return [config_relpath
-            for config_relpath in glob.glob(pattern, recursive=True,
-                                            root_dir=REPO_WE2E_TESTS_DIR)
-            if (REPO_WE2E_TESTS_DIR / config_relpath).is_file()]
+    config_relpaths = []
+    for config_relpath in glob.glob(pattern, recursive=True,
+                                    root_dir=REPO_WE2E_TESTS_DIR):
+        # Skip anything that is not a file, e.g. a directory named like a
+        # test configuration file, or a broken symbolic link.  For a symbolic
+        # link, is_file() follows the link: it returns True if the target
+        # exists and is a file (not a directory), and False otherwise (e.g.
+        # for a broken link).
+        if (REPO_WE2E_TESTS_DIR / config_relpath).is_file():
+            config_relpaths.append(config_relpath)
+    return config_relpaths
 
 def _get_we2e_test_categ_names():
     """
@@ -92,8 +101,24 @@ def _get_we2e_test_categ_names():
 
     As in get_we2e_test_config_rel_paths(), this is done in a function so that
     REPO_WE2E_TESTS_DIR is re-read each time the names are needed.
+
+    Raises:
+        FileNotFoundError: If REPO_WE2E_TESTS_DIR/test_configs/ does not exist
     """
-    return next(os.walk(os.path.join(REPO_WE2E_TESTS_DIR, "test_configs")))[1]
+    test_configs_dir = REPO_WE2E_TESTS_DIR / "test_configs"
+    test_categ_names = []
+    # os.scandir() returns an iterator over the entries directly in
+    # test_configs_dir (files, directories and symbolic links, but not "."
+    # and ".."), without descending into subdirectories.  Each entry is an
+    # os.DirEntry object, with attributes such as name and path and methods
+    # such as is_dir() and is_file().  If test_configs_dir does not exist,
+    # os.scandir() raises a FileNotFoundError.
+    for entry in os.scandir(test_configs_dir):
+        # is_dir() follows symbolic links, so a link to a directory is also
+        # counted as a test category.
+        if entry.is_dir():
+            test_categ_names.append(entry.name)
+    return test_categ_names
 
 def get_we2e_test_name_from_config_path(config_path) -> Optional[str]:
     """
