@@ -24,19 +24,67 @@ TEST_FILE_PREFIX = "config."
 TEST_FILE_SUFFIX = ".yaml"
 TEST_FILE_GLOB = f"{TEST_FILE_PREFIX}*{TEST_FILE_SUFFIX}"
 
-CONFIG_YAML_GLOB = f"test_configs/**/{TEST_FILE_GLOB}"
+def get_we2e_test_config_rel_paths(categ="**"):
+    """
+    Returns the paths, relative to REPO_WE2E_TESTS_DIR, to the test configuration
+    files either in one WE2E test category (if categ is specified to be
+    something other than its default value of "**") or in all of them (if
+    categ is set to its default value).  The test categories are the
+    subdirectories of REPO_WE2E_TESTS_DIR/test_configs/.  The test configuration
+    files are found using the glob pattern
 
-def _glob_test_files(pattern):
+        test_configs/<categ>/{TEST_FILE_GLOB}
+
+    This pattern is relative to REPO_WE2E_TESTS_DIR, and TEST_FILE_GLOB is
+
+        {TEST_FILE_PREFIX}*{TEST_FILE_SUFFIX}
+
+    i.e. config.*.yaml.  Only paths to files (including symbolic links to
+    files) are returned.  Paths to directories whose names happen to match
+    the pattern are excluded.
+
+    The paths are found each time this function is called (instead of once,
+    when this module is imported, e.g. by setting a global variable), so
+    that REPO_WE2E_TESTS_DIR is read each time they are needed.
+
+    Note that:
+    1) Symbolic links (both absolute and relative ones) are followed
+       wherever they point, including outside the directory that is searched
+       (REPO_WE2E_TESTS_DIR/test_configs/ or one of its subdirectories) or
+       completely outside the dtc-vx-workflow repository.  Such a link to an
+       existing file is returned as the path of the link, not of its target
+       (regardless of whether the target is in or outside the repository).
+       This allows _get_unique_we2e_test_config_paths_from_names() to
+       recognize a link to the configuration file of another test.
+    2) Files in a directory reached through a symbolic link (e.g. a test
+       category under REPO_WE2E_TESTS_DIR/test_configs/ that is a symbolic link
+       to a directory) are also returned.
+    3) The relative path to a symbolic link whose target does not exist
+       (i.e. a broken symbolic link) is not returned.
+
+    Args:
+        categ (str): Name of the test category to search, or "**" (the
+            default) to search all test categories.  A test category is
+            expected to exist; for one that does not, an empty list is
+            returned (without a warning or error).
+
+    Returns:
+        paths: List of the paths (relative to REPO_WE2E_TESTS_DIR) of the test
+            configuration files found
     """
-    Returns the paths (relative to REPO_WE2E_TESTS_DIR) of the files matching a glob
-    pattern.  Only files (including symbolic links to files) are returned, not
-    e.g. directories whose names happen to match the pattern.
-    """
+    pattern = f"test_configs/{categ}/{TEST_FILE_GLOB}"
     return [f for f in glob.glob(pattern, recursive=True, root_dir=REPO_WE2E_TESTS_DIR)
             if (REPO_WE2E_TESTS_DIR / f).is_file()]
 
-ALL_TESTS = _glob_test_files(CONFIG_YAML_GLOB)
-TEST_DIRS = next(os.walk(os.path.join(REPO_WE2E_TESTS_DIR, "test_configs")))[1]
+def _get_we2e_test_categ_names():
+    """
+    Returns the names of the WE2E test categories, i.e. of the subdirectories
+    under REPO_WE2E_TESTS_DIR/test_configs/.
+
+    As in get_we2e_test_config_rel_paths(), this is done in a function so that
+    REPO_WE2E_TESTS_DIR is re-read each time the names are needed.
+    """
+    return next(os.walk(os.path.join(REPO_WE2E_TESTS_DIR, "test_configs")))[1]
 
 def get_we2e_test_name_from_config_path(filename) -> Optional[str]:
     """
@@ -83,20 +131,21 @@ def _get_requested_we2e_test_names_from_tests_arg(args_tests):
     # If not a valid test name, check if it is a test suite
     logging.debug(f"Checking if {user_spec_tests} is a valid test suite")
     if user_spec_tests[0] == "all":
-        tests_to_check = _get_we2e_test_names_from_config_paths(ALL_TESTS)
+        tests_to_check = _get_we2e_test_names_from_config_paths(get_we2e_test_config_rel_paths())
         logging.debug(f"Will check all tests:\n{tests_to_check}")
         return tests_to_check
 
-    if user_spec_tests[0] in TEST_DIRS:
+    test_categ_names = _get_we2e_test_categ_names()
+    if user_spec_tests[0] in test_categ_names:
         # If a subdirectory under test_configs/ is specified, run all
         # tests in that directory
         logging.debug(
-            f"{user_spec_tests[0]} is one of the testing directories:\n{TEST_DIRS}"
+            f"{user_spec_tests[0]} is one of the testing directories:\n{test_categ_names}"
         )
         logging.debug(
             f"Will run all tests in test_configs/{user_spec_tests[0]}"
         )
-        tests_in_dir = _glob_test_files(f"test_configs/{user_spec_tests[0]}/{TEST_FILE_GLOB}")
+        tests_in_dir = get_we2e_test_config_rel_paths(user_spec_tests[0])
         return _get_we2e_test_names_from_config_paths(tests_in_dir)
 
     # If we have gotten this far then the only option left for user_spec_tests is a
@@ -186,7 +235,7 @@ def _get_unique_we2e_test_config_paths_from_names(tests: list) -> list:
 
 def _check_we2e_test_config_names_unique():
     testfilenames = []
-    for testfile in ALL_TESTS:
+    for testfile in get_we2e_test_config_rel_paths():
         testfile = Path(testfile)
         if testfile.name in testfilenames:
             duplicates = glob.glob(f"test_configs/**/{testfile.name}",
@@ -216,7 +265,7 @@ def _get_we2e_test_config_path_from_name(test: str):
     # potential test file for input test name
     test_config = f"{TEST_FILE_PREFIX}{test.strip()}{TEST_FILE_SUFFIX}"
     config = ""
-    for testfile in ALL_TESTS:
+    for testfile in get_we2e_test_config_rel_paths():
         if test_config in testfile:
             logging.debug(f"found test {test}, testfile {testfile}")
             config = REPO_WE2E_TESTS_DIR / Path(testfile)
