@@ -310,6 +310,36 @@ def check_for_unknown_keys(user_config_path, default_config_path, machine_file):
         )
 
 
+def check_config_against_schema(expt_config, ushdir, stage):
+    """Validate the experiment config, without its ``rocoto`` section, against the schema in
+    ``experiment.jsonschema``.
+
+    If the config is not valid, the uwtools validate() function logs each error found (the
+    setting and why its value is not valid), and this function logs an error message and exits
+    with status 1.
+
+    Args:
+        expt_config (uwtools.api.config.YAMLConfig): The experiment config.
+        ushdir (str or Path): Path to the ``ush`` directory, which contains the schema file.
+        stage (str): When the validation is done (e.g. ``"before the settings are used"``),
+            included in the error message.
+    """
+    # Make a separate copy of the YAMLConfig object containing the experiment
+    # configuration so that it can be changed without affecting expt_config
+    # (since below, the rocoto: section is removed).
+    config_to_validate = get_yaml_config(config=expt_config.data)
+    # Remove the rocoto: section from the copy, because the schema does not
+    # cover it (uwtools checks it against its own Rocoto schema when it
+    # writes the workflow XML file).
+    del config_to_validate["rocoto"]
+    schema = Path(ushdir) / "experiment.jsonschema"
+    # Use uwtools's validate() function to validate the config against the
+    # schema.  Exit experiment generation if validation fails.
+    if not validate(schema_file=schema, config_data=config_to_validate):
+        logging.error(f"Experiment configuration is not valid against schema ({stage})")
+        sys.exit(1)
+
+
 def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # pylint: disable=too-many-statements
     """Validates user-provided configuration settings and derives
@@ -393,6 +423,13 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # or removed get the more specific messages printed there.)
     machine_file = Path(ushdir) / "machine" / f"{expt_config['user']['MACHINE'].lower()}.yaml"
     check_for_unknown_keys(user_config_fp, default_config_fp, machine_file)
+
+    # Validate the config against the schema before any of its settings are
+    # used, so that an invalid value (e.g. a quoted boolean such as "false",
+    # which Python treats as true) is reported here rather than causing a
+    # misleading error or wrong behavior later.  The config is validated
+    # again at the end of this function, after it has been modified.
+    check_config_against_schema(expt_config, ushdir, "before the settings are used")
 
     #
     # -----------------------------------------------------------------------
@@ -820,16 +857,6 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
         vx_field_groups_all_by_obtype[obtype] \
         = ["SFC", "UPA"] if obtype == vx_obtype_sfc_upa else []
 
-    # VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, since it is used as a
-    # condition in the METplus config templates, in which a string such as
-    # "false" would count as true.
-    include_sfcshp = vx_config["VX_GDAS_SFC_INCLUDE_SFCSHP"]
-    if not isinstance(include_sfcshp, bool):
-        raise ValueError(
-            "verification:VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, i.e. "
-            f"true or false (without quotes), but it is set to {include_sfcshp!r} "
-            f"(type {type(include_sfcshp).__name__})")
-
     vx_metatasks_all_by_obtype["NDAS"] \
     = ["task_get_obs_ndas",
        "task_run_MET_Pb2nc_obs_NDAS",
@@ -1116,15 +1143,10 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     stormids = [str(x).zfill(2) for x in stormids]
 
     # -----------------------------------------------------------------------
-    # Check validity of parameters in one place, here in the end.
+    # Validate the experiment config against the schema again, now that it
+    # has been modified.
     # -----------------------------------------------------------------------
-    # Validate experiment config against schema
-    schema = Path(ushdir) / "experiment.jsonschema"
-    valid = validate(schema_file=schema, config_data=var_defns_cfg)
-
-    if not valid:
-        logging.error("Experiment configuration is not valid against schema")
-        sys.exit(1)
+    check_config_against_schema(expt_config, ushdir, "after the setup")
 
 
     return expt_config
