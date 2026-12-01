@@ -1,12 +1,24 @@
 {
   "additionalProperties": true,
   "properties": {
+    "ensemble": {
+      "additionalProperties": true,
+      "properties": {
+        "DO_ENSEMBLE": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "platform": {
       "additionalProperties": true,
       "properties": {
         "NCORES_PER_NODE": {
           "minimum": 1,
           "type": "integer"
+        },
+        "REMOVE_MEMORY": {
+          "type": "boolean"
         },
         "SCHED": {
           "enum": [
@@ -63,6 +75,9 @@
           ],
           "type": "string"
         },
+        "REMOVE_RAW_OBS_DIRS": {
+          "type": "boolean"
+        },
         "VX_APCP_ACCUMS_HRS": {
           "prefixItems": [
             {
@@ -114,6 +129,9 @@
           ],
           "type": "array"
         },
+        "VX_GDAS_SFC_INCLUDE_SFCSHP": {
+          "type": "boolean"
+        },
         "VX_MASKS": {
           "items": {
             "type": "string"
@@ -136,9 +154,6 @@
     "workflow": {
       "additionalProperties": true,
       "properties": {
-        "COLDSTART": {
-          "type": "boolean"
-        },
         "DATE_FIRST_CYCL": {
           "format": "date-time",
           "type": "string"
@@ -164,6 +179,9 @@
             "reuse"
           ],
           "type": "string"
+        },
+        "USE_CRON_TO_RELAUNCH": {
+          "type": "boolean"
         },
         "VERBOSE": {
           "type": "boolean"
