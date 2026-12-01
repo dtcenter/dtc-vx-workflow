@@ -212,8 +212,10 @@ def check_for_obsolete_settings(cfg):
                 msg+="gridstat settings have been moved to top-level `gridstat` section\n"
             if bad.get("pointstat"):
                 msg+="pointstat settings have been moved to top-level `pointstat` section\n"
-            else:
-                msg+="unknown key {bad}, see config_defaults.yaml for valid settings\n"
+            if unknown:=[key for key in bad if key not in ("gridstat", "pointstat")]:
+                msg+="verification_resources:execution:deterministic has unknown key(s) "
+                msg+=f"{unknown}\n"
+                msg+="see config_defaults.yaml for valid settings\n"
         if bad:=ex.get("ensemble"):
             if bad.get("genensprod"):
                 msg+="verification_resources:execution:ensemble contains invalid key `genensprod`\n"
@@ -223,12 +225,16 @@ def check_for_obsolete_settings(cfg):
                 msg+="These settings have been moved to top-level `ensemblestat` section\n"
             if bad.get("gridstat"):
                 msg+="verification_resources:execution:ensemble contains invalid key `gridstat`\n"
-                msg+="These settings have been moved to top-level `gridstat_ens` section\n"
+                msg+="These settings have been moved to top-level `gridstat_ensmean` and "
+                msg+="`gridstat_ensprob` sections\n"
             if bad.get("pointstat"):
                 msg+="verification_resources:execution:ensemble contains invalid key `pointstat`\n"
-                msg+="These settings have been moved to top-level `pointstat_ens` section\n"
-            else:
-                msg+="unknown key {bad}, see config_defaults.yaml for valid settings"
+                msg+="These settings have been moved to top-level `pointstat_ensmean` and "
+                msg+="`pointstat_ensprob` sections\n"
+            known_keys = ("genensprod", "ensemblestat", "gridstat", "pointstat")
+            if unknown:=[key for key in bad if key not in known_keys]:
+                msg+=f"verification_resources:execution:ensemble has unknown key(s) {unknown}\n"
+                msg+="see config_defaults.yaml for valid settings\n"
     if bt:=cfg.get("platform").get("BEST_TRACK"):
         msg+=f"Config file contains invalid key `platform: BEST_TRACK`:\n{bt}\n"
         msg+="The variable `BEST_TRACK` has been renamed to `BEST_TRACK_DIR`\n"
