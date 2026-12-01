@@ -79,40 +79,32 @@
           "type": "boolean"
         },
         "VX_APCP_ACCUMS_HRS": {
-          "prefixItems": [
-            {
-              "enum": [
-                1,
-                3,
-                6,
-                24
-              ]
-            },
-            {
-              "type": "integer"
-            }
-          ],
-          "type": "array"
+          "items": {
+            "enum": [
+              1,
+              3,
+              6,
+              24
+            ]
+          },
+          "type": "array",
+          "uniqueItems": true
         },
         "VX_ASNOW_ACCUMS_HRS": {
-          "prefixItems": [
-            {
-              "enum": [
-                6,
-                12,
-                18,
-                24
-              ]
-            },
-            {
-              "type": "integer"
-            }
-          ],
-          "type": "array"
+          "items": {
+            "enum": [
+              6,
+              12,
+              18,
+              24
+            ]
+          },
+          "type": "array",
+          "uniqueItems": true
         },
         "VX_FIELD_GROUPS": {
-          "prefixItems": [
-            { "enum": [
+          "items": {
+            "enum": [
               "AOD",
               "APCP",
               "ASNOW",
@@ -124,10 +116,10 @@
               "RETOP",
               "SFC",
               "UPA"
-              ]
-            }
-          ],
-          "type": "array"
+            ]
+          },
+          "type": "array",
+          "uniqueItems": true
         },
         "VX_GDAS_SFC_INCLUDE_SFCSHP": {
           "type": "boolean"
