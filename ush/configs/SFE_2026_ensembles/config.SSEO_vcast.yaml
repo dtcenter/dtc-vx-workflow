@@ -33,7 +33,7 @@ verification:
   - UPA
   VX_FIELDS_EXCLUDE: [TCDC]
   VX_FCST_INPUT_BASEDIR: '/scratch3/BMC/gsd-fv3-dev/Michael.Kavulich/RRFS_MPAS_testing/data/'
-  VX_MASK:
+  VX_MASKS:
   - CONUS
   - EAST_OF_ROCKIES
   FCST_FN_TEMPLATE:
@@ -51,30 +51,30 @@ verification:
   MRMS_OBS_DIR: '{{ verification.VX_FCST_INPUT_BASEDIR }}/obs_data/mrms'
   NDAS_OBS_DIR: '{{ verification.VX_FCST_INPUT_BASEDIR }}/obs_data/ndas'
 
-  VX_TASKS: 8
+  VX_NPROCS: 8
 gridstat:
-  TASKS: 16
+  NPROCS: 16
 pointstat:
-  TASKS: 8
+  NPROCS: 8
 ensemblestat:
   execution:
     walltime: 02:00:00
     memory: '120G'
     threads: 4
-  TASKS: 37
+  NPROCS: 37
 genensprod:
   execution:
     walltime: 03:00:00
   # 36 hour forecasts plus 00 hours, so every hour gets a dedicated task
-  TASKS: 37
+  NPROCS: 37
 gridstat_ensmean:
   execution:
     walltime: 02:00:00
-  TASKS: 37
+  NPROCS: 37
 gridstat_ensprob:
   execution:
     walltime: 02:00:00
-  TASKS: 37
+  NPROCS: 37
 user:
   MACHINE: URSA
   ACCOUNT: gsd-fv3-dev

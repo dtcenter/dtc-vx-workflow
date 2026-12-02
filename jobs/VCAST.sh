@@ -28,7 +28,7 @@
 #
 #-----------------------------------------------------------------------
 #
-. $USHdir/../setup_conda.sh
+. $USHdir/../setup_conda.sh --non-interactive
 . $USHdir/source_util_funcs.sh
 sections=(
   user
@@ -86,7 +86,7 @@ Call to \"vcast_reliability.py\" from \"${scrfunc_fn}\" failed."
 #
 #-----------------------------------------------------------------------
 #
-. $USHdir/../setup_conda.sh vcast
+. $USHdir/../setup_conda.sh --non-interactive vcast
 
 while IFS= read -r yml ; do
   [ -n "${yml}" ] || continue

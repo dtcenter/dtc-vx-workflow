@@ -1619,7 +1619,6 @@ vcast:
     # For each grid field group, VCasT aggregates the GridStat_ensprob PCT stats across all cycles
     # and draws one reliability diagram per forecast variable.
     execution:
-      tasks_per_node: 1
       walltime: 00:30:00
       memory: 8G
       tries: 1

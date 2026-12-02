@@ -17,14 +17,14 @@ default_task_vcast: &default_task_vcast
         value: '&LOGDIR;'
     MET_INSTALL_DIR: '&MET_INSTALL_DIR;'
     METPLUS_ROOT: '&METPLUS_ROOT;'
-    nprocs: '{{ verification_resources.execution.nodes * verification_resources.execution.tasks_per_node }}'
   join:
     cyclestr:
       value: '&LOGDIR;/{{ jobname }}_@Y@m@d@H&LOGEXT;'
   memory: '{{ "2G" if user.MACHINE not in ["NOAACLOUD"] }}'
   native: '{{ platform.SCHED_NATIVE_CMD }}'
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
-  nodes: '{{ verification_resources.execution.nodes }}:ppn={{ verification_resources.execution.tasks_per_node }}'
+  # VCasT runs as a single process.
+  nodes: '{{ verification_resources.execution.nodes }}:ppn=1'
   queue: '&QUEUE_DEFAULT;'
 
 metatask_vcast_REFC_RETOP:
@@ -40,15 +40,17 @@ metatask_vcast_REFC_RETOP:
       <<: *default_vars
       FIELD_GROUP: '#FIELD_GROUP#'
     memory: '{{  vcast.reliability.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ vcast.reliability.execution.tasks_per_node }}'
     walltime: "{{ vcast.reliability.execution.walltime }}"
     dependency:
-      # Check that all needed gridstat ensprob files are present
-      sh_gridstat_#FIELD_GROUP#_ready:
+      # Check that the GridStat ensprob task for this field group has completed
+      # for every cycle (it writes one flag file per cycle).
+      sh_gridstat_ensprob_#FIELD_GROUP#_complete:
         attrs:
           shell: /bin/bash
-        command: find {{ workflow.EXPTDIR }} -name "grid_stat_*_ensprob_#FIELD_GROUP#_*.stat" 2>/dev/null |
-                 test $( wc -l ) -ge {{ (workflow.FCST_LEN_HRS // verification.VX_FCST_OUTPUT_INTVL_HRS + 1) * workflow.NUM_CYCLES }}
+        command: '&USHdir;/check_flag_file_presence.sh
+          "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+          "GridStat_ensprob_#FIELD_GROUP#_*_complete.txt"
+          {{ workflow.ALL_CDATES|join(" ") }}'
 
 metatask_vcast_APCP_all_accums:
   var:
@@ -64,16 +66,15 @@ metatask_vcast_APCP_all_accums:
       FIELD_GROUP: 'APCP'
       ACCUM_HH: '#ACCUM_HH#'
     memory: '{{  vcast.reliability.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ vcast.reliability.execution.tasks_per_node }}'
     walltime: "{{ vcast.reliability.execution.walltime }}"
     dependency:
-      # All APCP GridStat ensprob stat files present for THIS accumulation:
-      # leads step by ACCUM_HH (ah, 2ah, ... <=FCST_LEN) => FCST_LEN//ACCUM_HH per cycle.
-      # ACCUM_HH is a Rocoto metatask var (not jinja), so the count is computed in-shell.
-      sh_gridstat_APCP#ACCUM_HH#h_ready:
+      # Check that the GridStat ensprob task for this APCP accumulation has
+      # completed for every cycle (it writes one flag file per cycle).
+      sh_gridstat_ensprob_APCP#ACCUM_HH#h_complete:
         attrs:
           shell: /bin/bash
-        command: acc=#ACCUM_HH#;
-          find {{ workflow.EXPTDIR }} -name "grid_stat_*_ensprob_APCP${acc}h_*.stat" 2>/dev/null |
-          test $( wc -l ) -ge $(( {{ workflow.FCST_LEN_HRS }} / 10#$acc * {{ workflow.NUM_CYCLES }} ))
+        command: '&USHdir;/check_flag_file_presence.sh
+          "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+          "GridStat_ensprob_APCP#ACCUM_HH#h_*_complete.txt"
+          {{ workflow.ALL_CDATES|join(" ") }}'
 

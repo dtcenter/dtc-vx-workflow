@@ -4,7 +4,7 @@ Generate the VCasT (https://github.com/NOAA-GSL/VCasT) configuration YAML files 
 ensemble-probability reliability (PCT) statistics and draw reliability diagrams for a single grid
 field group, and write an ordered manifest of those YAMLs.
 
-For each grid field group and each configured VX_MASK region (or once, unmasked, if VX_MASK is
+For each grid field group and each configured VX_MASKS region (or once, unmasked, if VX_MASKS is
 empty), this writes:
   1. one aggregation YAML (``pct_{group}_{mask}.yaml``) that aggregates the GridStat_ensprob PCT
      stats for that mask across all cycles into a single ``.data`` file, and
@@ -183,8 +183,8 @@ def vcast_reliability(config_file, field_group, accum_hh=None, manifest_path=Non
     leads = [_lead_str(h) for h in lead_hrs]
 
     # Each configured mask is aggregated/plotted separately (see module docstring); with no
-    # VX_MASK configured, run once unmasked.
-    vx_masks = list(vxcfg.get("VX_MASK") or [])
+    # VX_MASKS configured, run once unmasked.
+    vx_masks = list(vxcfg.get("VX_MASKS") or [])
     mask_list = vx_masks if vx_masks else [None]
 
     # Tag used to prefix output filenames so concurrently-running tasks (e.g. one per APCP

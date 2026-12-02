@@ -622,10 +622,11 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
         date_first_cycl_dt, date_last_cycl_dt, cycl_intvl_dt, return_type="datetime"
     )
 
-    # Number of cycles in the experiment.  Exposed to the Rocoto XML (via jinja) so that
-    # dependencies can compute expected per-experiment file counts (e.g. GridStat ensprob
-    # stat files = forecast-output-times-per-cycle * NUM_CYCLES).
-    workflow_config["NUM_CYCLES"] = len(cycle_start_times)
+    # Start dates (YYYYMMDDHH) of all cycles in the experiment.  Used in the dependencies of
+    # tasks that run once at the end of the experiment (e.g. the VCasT tasks) to check, with
+    # ush/check_flag_file_presence.sh, that a per-cycle upstream task has completed for
+    # every cycle.
+    workflow_config["ALL_CDATES"] = [t.strftime("%Y%m%d%H") for t in cycle_start_times]
 
     # Call function that runs the consistency checks on the vx parameters.
     vx_config, _ = check_temporal_consistency_cumul_fields(
