@@ -1,0 +1,79 @@
+default_task_vcast: &default_task_vcast
+  account: '&ACCOUNT;'
+  attrs: &default_attrs
+    cycledefs: at_end
+    maxtries: 1
+  envars: &default_vars
+    GLOBAL_VAR_DEFNS_FP: '&GLOBAL_VAR_DEFNS_FP;'
+    USHdir: '&USHdir;'
+    YYMMDD:
+      cyclestr:
+        value: '@Y@m@d'
+    HH:
+      cyclestr:
+        value: '@H'
+    LOGDIR:
+      cyclestr:
+        value: '&LOGDIR;'
+    MET_INSTALL_DIR: '&MET_INSTALL_DIR;'
+    METPLUS_ROOT: '&METPLUS_ROOT;'
+    nprocs: '{{ verification_resources.execution.nodes * verification_resources.execution.tasks_per_node }}'
+  join:
+    cyclestr:
+      value: '&LOGDIR;/{{ jobname }}_@Y@m@d@H&LOGEXT;'
+  memory: '{{ "2G" if user.MACHINE not in ["NOAACLOUD"] }}'
+  native: '{{ platform.SCHED_NATIVE_CMD }}'
+  partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
+  nodes: '{{ verification_resources.execution.nodes }}:ppn={{ verification_resources.execution.tasks_per_node }}'
+  queue: '&QUEUE_DEFAULT;'
+
+metatask_vcast_REFC_RETOP:
+  var:
+    FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["REFC", "RETOP"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
+  task_run_vcast_#FIELD_GROUP#:
+    <<: *default_task_vcast
+    attrs:
+      <<: *default_attrs
+      maxtries: !int "{{ vcast.reliability.execution.tries }}"
+    command: "&JOBSdir;/VCAST.sh"
+    envars:
+      <<: *default_vars
+      FIELD_GROUP: '#FIELD_GROUP#'
+    memory: '{{  vcast.reliability.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ vcast.reliability.execution.tasks_per_node }}'
+    walltime: "{{ vcast.reliability.execution.walltime }}"
+    dependency:
+      # Check that all needed gridstat ensprob files are present
+      sh_gridstat_#FIELD_GROUP#_ready:
+        attrs:
+          shell: /bin/bash
+        command: find {{ workflow.EXPTDIR }} -name "grid_stat_*_ensprob_#FIELD_GROUP#_*.stat" 2>/dev/null |
+                 test $( wc -l ) -ge {{ (workflow.FCST_LEN_HRS // verification.VX_FCST_OUTPUT_INTVL_HRS + 1) * workflow.NUM_CYCLES }}
+
+metatask_vcast_APCP_all_accums:
+  var:
+    ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
+  task_vcast_APCP#ACCUM_HH#h:
+    <<: *default_task_vcast
+    attrs:
+      <<: *default_attrs
+      maxtries: !int "{{ vcast.reliability.execution.tries }}"
+    command: "&JOBSdir;/VCAST.sh"
+    envars:
+      <<: *default_vars
+      FIELD_GROUP: 'APCP'
+      ACCUM_HH: '#ACCUM_HH#'
+    memory: '{{  vcast.reliability.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ vcast.reliability.execution.tasks_per_node }}'
+    walltime: "{{ vcast.reliability.execution.walltime }}"
+    dependency:
+      # All APCP GridStat ensprob stat files present for THIS accumulation:
+      # leads step by ACCUM_HH (ah, 2ah, ... <=FCST_LEN) => FCST_LEN//ACCUM_HH per cycle.
+      # ACCUM_HH is a Rocoto metatask var (not jinja), so the count is computed in-shell.
+      sh_gridstat_APCP#ACCUM_HH#h_ready:
+        attrs:
+          shell: /bin/bash
+        command: acc=#ACCUM_HH#;
+          find {{ workflow.EXPTDIR }} -name "grid_stat_*_ensprob_APCP${acc}h_*.stat" 2>/dev/null |
+          test $( wc -l ) -ge $(( {{ workflow.FCST_LEN_HRS }} / 10#$acc * {{ workflow.NUM_CYCLES }} ))
+
