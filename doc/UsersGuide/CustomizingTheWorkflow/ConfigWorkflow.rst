@@ -7,6 +7,13 @@ To create an experiment with the verification workflow, the user must create an 
 
 There is an extensive list of experiment parameters that a user can set when configuring the experiment. Not all of these parameters need to be set explicitly by the user in ``config.yaml``. If a user does not define a variable in the ``config.yaml`` script, its value in ``config_defaults.yaml`` will be used, or the value will be reset depending on other parameters, such as the platform (``MACHINE``) selected for the experiment. 
 
+Every key in ``config.yaml`` must be a workflow setting, i.e. ``config_defaults.yaml`` or the machine file of the platform (``ush/machine/<machine>.yaml``, where ``<machine>`` is ``MACHINE`` in lowercase) must define a key with the same name in the same section.  A key that is not a workflow setting (e.g. a misspelled setting, or a setting placed in the wrong section) would be silently ignored, so experiment generation instead stops with an error that lists all such keys.  The exceptions are:
+
+* the ``rocoto:`` section, which may contain any task or Rocoto setting (``uwtools`` checks it against its Rocoto schema);
+* the contents of the ``fields:`` and ``conf:`` sections, wherever ``config_defaults.yaml`` defines these sections (e.g. ``gridstat.fields`` and ``genensprod.conf``);
+
+A key also must not appear more than once in the same section of ``config.yaml``.  Only its last occurrence would be used (with the earlier ones, and any settings under them, silently ignored), so experiment generation stops with an error that lists each repeated key and the lines on which it appears.
+
 The configuration file supports many custom functions for defining variables through ``uwtools``. For example, referencing the value of other variables can be done within a string by prefixing the variable of interest with the section (and possibly subsection) it is found in, and wrapping that definition in double curly brackets. For example:
 
 .. code-block:: console
@@ -22,13 +29,13 @@ Mathematical and Jinja logical experssions are also supported:
 
    ensemble:
      NUM_ENS_MEMBERS: 3
-     ENSMEM_NAMES: '{% for m in range(ensemble.NUM_ENS_MEMBERS) %}{{ "mem%03d, " % m }}{% endfor %}' # Filled in as 'mem001, mem002, mem003'
+     ENSMEM_INDX_MIN: 1
+     ENSMEM_INDX_MAX: '{{ ensemble.ENSMEM_INDX_MIN + ensemble.NUM_ENS_MEMBERS - 1 }}' # Filled in as string '3'
    regriddataplane:
      execution:
-       tasks_per_node: '{{ regriddataplane.TASKS }}' # Filled in as string '1'
        walltime: 00:30:00
-       memory: '{{ 10 * regriddataplane.TASKS }}G' # Filled in as string '10G'
-     TASKS: 1
+       memory: '{{ 10 * regriddataplane.NPROCS }}G' # Filled in as string '10G'
+     NPROCS: 1
 
 Note that, in order for these templates to be filled in by ``uwtools``, the templates must be contained in strings. If a non-string value must be specified, the ``uwtools`` YAML language supports several pyYAML tags that apply appropriate typing. You can find more information about the Custom Tags in the `uwtools docs <https://uwtools.readthedocs.io/en/main/sections/user_guide/yaml/tags.html>`__. For example, those may be ``!int``, ``!float``, ``!bool``, etc.
 
@@ -164,35 +171,19 @@ Paths for MET and METplus
 Test Directories
 ----------------------
 
-These directories are used only by the ``run_WE2E_tests.py`` script, so they are not used unless the user runs a Workflow End-to-End (WE2E) test (see :numref:`Section %s <WE2E_tests>`). Their function corresponds to the same variables without the ``TEST_`` prefix. Users typically should not modify these variables. For any alterations, the logic in the ``run_WE2E_tests.py`` script would need to be adjusted accordingly.
+These settings are used only by the Workflow End-to-End (WE2E) tests (see :numref:`Section %s <Testing>`).  They are set in the machine files, and users typically should not need to change them.
 
-``TEST_EXTRN_MDL_SOURCE_BASEDIR``: (Default: "")
-   This parameter allows testing of user-staged files in a known location on a given platform. This path contains a limited dataset and likely will not be useful for most user experiments. 
-
-``TEST_ALT_EXTRN_MDL_SYSBASEDIR_ICS``, ``TEST_ALT_EXTRN_MDL_SYSBASEDIR_LBCS``: (Default: "")
-   These parameters are used by the testing script to test the mechanism that allows users to point to a data stream on disk. They set up a sandbox location that mimics the stream in a more controlled way and test the ability to access :term:`ICS` or :term:`LBCS`, respectively. 
-
-``TEST_CCPA_OBS_DIR``, ``TEST_MRMS_OBS_DIR``, ``TEST_NDAS_OBS_DIR``, ``TEST_NOHRSC_OBS_DIR``, ``TEST_AERONET_OBS_DIR``, ``TEST_AIRNOW_OBS_DIR``: (Default: "")
-These parameters are used by the testing script to test the mechanism that allows user to point to data streams on disk for observation data for verification tasks. They test the ability for users to set ``CCPA_OBS_DIR``, ``MRMS_OBS_DIR``, ``NDAS_OBS_DIR``, etc.
-
-``TEST_VX_FCST_INPUT_BASEDIR``: (Default: "") 
-   The path to user-staged forecast files for WE2E testing of verificaton using user-staged forecast files in a known location on a given platform. 
+``TEST_CCPA_OBS_DIR``, ``TEST_MRMS_OBS_DIR``, ``TEST_NDAS_OBS_DIR``, ``TEST_GDAS_OBS_DIR``, ``TEST_NOHRSC_OBS_DIR``, ``TEST_AERONET_OBS_DIR``, ``TEST_AIRNOW_OBS_DIR``: (Default: "")
+   Directories containing staged obs of each type for the WE2E tests.  For each obs type, if a WE2E test config does not set the obs directory in the ``verification:`` section (``CCPA_OBS_DIR``, ``MRMS_OBS_DIR``, ``NDAS_OBS_DIR``, etc.), the WE2E test script ``tests/WE2E/run_we2e_tests.py`` sets it to the value of the corresponding ``TEST_*_OBS_DIR`` in the machine file (if set there), so that the test uses the staged obs.
 
 ``STAGED_DATA``: (Default: "")
-   The base path to staged test data for WE2E testing.
+   The base path to the staged forecast output for the WE2E tests.  The WE2E test configs refer to it in ``VX_FCST_INPUT_BASEDIR``, e.g. ``VX_FCST_INPUT_BASEDIR: '{{ platform.STAGED_DATA }}/MET_verification'``.  (The TC test also reads its best-track data from there, since ``BEST_TRACK_DIR`` defaults to ``VX_FCST_INPUT_BASEDIR``.)
 
-.. _SystemFixedFiles:
+Tropical Cyclone Data
+----------------------
 
-Fixed File Directory Parameters
-----------------------------------
-
-These parameters are associated with the fixed (i.e., static) files. Because the default values are platform-dependent, they are set to a null string in ``config_defaults.yaml``.
-
-``EXTRN_MDL_DATA_STORES``: (Default: "")
-   A list of data stores where the scripts should look for external model data. The list is in priority order. If disk information is provided via ``USE_USER_STAGED_EXTRN_FILES`` or a known location on the platform, the disk location will be highest priority. Valid values (in priority order): ``disk`` | ``hpss`` | ``aws`` | ``nomads``. 
-
-``BEST_TRACK``: (Default: "")
-   Staged location on disk for TC "best track" data
+``BEST_TRACK_DIR``: (Default: ``'{{ verification.VX_FCST_INPUT_BASEDIR }}'``)
+   Staged location on disk for tropical cyclone (TC) "best track" data.
 
 .. _workflow:
 
@@ -361,19 +352,24 @@ These variables are flags that indicate whether to print more detailed messages.
 ``ensemble:``
 ======================================
 
-This section describes the valid ``ensemble:`` config settings. 
+This section describes the valid ``ensemble:`` config settings.  A deterministic forecast is treated as an ensemble with a single member, so ``NUM_ENS_MEMBERS``, ``ENSMEM_INDX_MIN``, and ``ENS_TIME_LAG_HRS`` apply to it as well, and its member name (e.g. *mem000*) is used in its task names.
 
 ``DO_ENSEMBLE``: (Default: false)
-   Flag that determines whether we are verifying an ensemble forecast. Valid values: ``True`` | ``False``
+   Flag that determines whether the forecast to verify is an ensemble.  If true, ``NUM_ENS_MEMBERS`` must be greater than 1, and the ensemble verification tasks (in ``parm/wflow/verify_ens.yaml``) may be included in the workflow.  If false, the forecast is deterministic (a single member), ``NUM_ENS_MEMBERS`` must be 1, and the ensemble verification tasks may not be included.  Valid values: ``True`` | ``False``
 
-``NUM_ENS_MEMBERS``: (Default: 0)
-   The number of ensemble members, if ``DO_ENSEMBLE`` is set to true. This variable also controls the naming of the ensemble member directories. For example, if ``NUM_ENS_MEMBERS`` is set to 8, the member directories will be named *mem1, mem2, ..., mem8*. This variable is not used unless ``DO_ENSEMBLE`` is set to true.
+``NUM_ENS_MEMBERS``: (Default: 1)
+   The number of forecast members to verify.  Must be 1 if ``DO_ENSEMBLE`` is set to false and greater than 1 if ``DO_ENSEMBLE`` is set to true.
 
-``ENSMEM_NAMES``: (Default: ``'{% for m in range(ensemble.NUM_ENS_MEMBERS) %}{{ "mem%03d, " % m }}{% endfor %}'``)
-   A list of names for the ensemble member names following the format mem001, mem002, etc.
+``ENSMEM_INDX_MIN``: (Default: 0)
+   The index of the first forecast member.  The members are numbered consecutively starting from this index, and these numbers are used in the member names (e.g. *mem000, mem001, ...*; see ``VX_NDIGITS_ENSMEM_NAMES``) that appear in task names, workflow flag files, and verification output.
+
+   Set this to match the numbering of the forecast's ensemble members, e.g. to 1 for an ensemble whose member directories are named *mem001, mem002, ...*.  This makes the member names and indices used by the workflow match those of the forecast, which allows a single ``FCST_FN_TEMPLATE`` to be used for all members (see the description of ``FCST_FN_TEMPLATE``).  For a deterministic forecast, this is the index of its single member; e.g. to verify member *mem007* of an ensemble on its own, set ``DO_ENSEMBLE`` to false, ``NUM_ENS_MEMBERS`` to 1, and ``ENSMEM_INDX_MIN`` to 7.
+
+``ENSMEM_INDX_MAX``: (Default: ``'{{ ensemble.ENSMEM_INDX_MIN + ensemble.NUM_ENS_MEMBERS - 1 }}'``)
+   The index of the last forecast member.  This is calculated from ``ENSMEM_INDX_MIN`` and ``NUM_ENS_MEMBERS``, so it does not need to be set; if it is set, it must equal ``ENSMEM_INDX_MIN + NUM_ENS_MEMBERS - 1``.
 
 ``ENS_TIME_LAG_HRS``: (Default: ``'[ {% for m in range([1,ensemble.NUM_ENS_MEMBERS]|max) %} 0, {% endfor %} ]'``)
-   Time lag (in hours) to use for each ensemble member. For a deterministic forecast, this is a one-element array. Default values of array elements are zero.
+   List of time lags (in hours), one per forecast member, in order from member ``ENSMEM_INDX_MIN`` to member ``ENSMEM_INDX_MAX`` (i.e. the list must have exactly ``NUM_ENS_MEMBERS`` entries).  A member's time lag is the amount by which its initialization time precedes the cycle time, i.e. for a time-lagged member, the cycle time is not its initialization time (see ``FCST_FN_TEMPLATE`` for how to account for this in the file name template).  The time lag is applied for deterministic forecasts as well (as a one-entry list), except in the MODE, Point2Grid, RegridDataPlane, and TCRMW tasks, which always use a time lag of zero.  The default is a lag of zero for every member.
 
 .. _tropical:
 
@@ -414,6 +410,26 @@ General VX Parameters
   The groups of fields (some of which may consist of only a single field) on which
   to run verification. Valid values:
   ``"AOD"`` |``"APCP"`` | ``"ASNOW"`` | ``"GOESADP"`` | ``"GOESAOD"`` | ``"PM10"`` | ``"PM25"`` | ``"REFC"`` | ``"RETOP"`` | ``"SFC"`` | ``"UPA"``
+
+``VX_OBTYPE_SFC_UPA``: (Default: ``"NDAS"``)
+   The type of observations to use for verifying the surface (``"SFC"``) and
+   upper-air (``"UPA"``) field groups.  Only the obs of the type selected here
+   are retrieved and processed, and only they are used in the SFC and UPA
+   verification tasks.  The interval at which each obs type is available is set
+   by ``NDAS_OBS_AVAIL_INTVL_HRS`` and ``GDAS_OBS_AVAIL_INTVL_HRS``, respectively.
+   Valid values: ``"NDAS"`` | ``"GDAS"``
+
+   * ``"NDAS"``: :term:`NDAS` prepbufr obs (regional, North America).
+   * ``"GDAS"``: :term:`GDAS` prepbufr obs (global).
+
+``VX_GDAS_SFC_INCLUDE_SFCSHP``: (Default: ``true``)
+   Whether to verify the surface (``"SFC"``) field group against marine surface
+   (SFCSHP: ship, buoy, and other marine platform) observations as well as land
+   surface (ADPSFC) observations.  This applies only if ``VX_OBTYPE_SFC_UPA`` is
+   ``"GDAS"``; with NDAS obs, only ADPSFC obs are used.  If ``true``, MET computes
+   the statistics separately for each of the two message types, and the output
+   file names contain ``ADPSFC-SFCSHP`` instead of ``ADPSFC``.
+   Valid values: ``true`` | ``false``
 
 ``VX_APCP_ACCUMS_HRS``: (Default: [ 1, 3, 6, 24 ])
    The accumulation intervals (in hours) to include in the verification of
@@ -459,6 +475,7 @@ VX Parameters for Observations
       * NOHRSC (National Operational Hydrologic Remote Sensing Center)
       * MRMS (Multi-Radar Multi-Sensor)
       * NDAS (NAM Data Assimilation System)
+      * GDAS (Global Data Assimilation System)
       * AERONET (Aerosol Robotic Network)
       * AIRNOW (AirNow air quality reports)
       * GOESAOD (GOES satellite Aerosol Optical Depth)
@@ -467,15 +484,15 @@ VX Parameters for Observations
    The script ``ush/get_obs.py`` contains further details on the files and
    directory structure of each obs type.
 
-``[CCPA|NOHRSC|MRMS|NDAS|AERONET|AIRNOW|GOESAOD|GOESADP]_OBS_AVAIL_INTVL_HRS``: (Defaults: [1|6|1|1|1|1|1|1])
+``[CCPA|NOHRSC|MRMS|NDAS|GDAS|AERONET|AIRNOW|GOESAOD|GOESADP]_OBS_AVAIL_INTVL_HRS``: (Defaults: [1|6|1|1|6|1|1|1|1])
   Time interval (in hours) at which the various types of obs are available
   in the default location (see ``OBS_DATA_STORE_`` variables)
 
   Note that MRMS and GOES files are in fact available every few minutes, but here
   we set the obs availability interval to 1 hour because verification of sub-hourly forecast output is not yet supported.
 
-``[CCPA|NOHRSC|MRMS|NDAS|AERONET|AIRNOW|GOESAOD|GOESADP]_OBS_DIR``: (Default: ``"{{ workflow.EXPTDIR }}/obs_data/[ccpa|nohrsc|mrms|ndas|aeronet|airnow|goesaod|goesadp]"``)
-   Base directory in which CCPA, NOHRSC, MRMS, NDAS, AERONET, AIRNOW, or GOES obs files needed by
+``[CCPA|NOHRSC|MRMS|NDAS|GDAS|AERONET|AIRNOW|GOESAOD|GOESADP]_OBS_DIR``: (Default: ``"{{ workflow.EXPTDIR }}/obs_data/[ccpa|nohrsc|mrms|ndas|gdas|aeronet|airnow|goesaod|goesadp]"``)
+   Base directory in which CCPA, NOHRSC, MRMS, NDAS, GDAS, AERONET, AIRNOW, or GOES obs files needed by
    the verification tasks are located.  If the files do not exist, they
    will be retrieved and placed under this directory.  Note that:
 
@@ -488,7 +505,7 @@ VX Parameters for Observations
      that need to be corrected during obs retrieval.  This is described
      in more detail in the script ``ush/get_obs.py``.
 
-``OBS_[CCPA|NOHRSC|MRMS|NDAS|AERONET|AIRNOW|GOESAOD|GOESADP]_FN_TEMPLATES``:
+``OBS_[CCPA|NOHRSC|MRMS|NDAS|GDAS|AERONET|AIRNOW|GOESAOD|GOESADP]_FN_TEMPLATES``:
      **Defaults:**
 
      ``OBS_CCPA_FN_TEMPLATES``:
@@ -513,6 +530,11 @@ VX Parameters for Observations
         .. code-block:: console
 
            [ 'SFCandUPA', 'prepbufr.ndas.{valid?fmt=%Y%m%d%H}' ]
+
+     ``OBS_GDAS_FN_TEMPLATES``:
+        .. code-block:: console
+
+           [ 'SFCandUPA', 'prepbufr.gdas.{valid?fmt=%Y%m%d%H}' ]
 
      ``OBS_AERONET_FN_TEMPLATES``:
         .. code-block:: console
@@ -560,7 +582,7 @@ VX Parameters for Observations
    * The file name templates are relative to the obs base directories given in
      the variables
 
-         ``[CCPA|NOHRSC|MRMS|NDAS]_OBS_DIR``
+         ``[CCPA|NOHRSC|MRMS|NDAS|GDAS]_OBS_DIR``
 
      defined above.  Thus, the template for the full path to the obs files
      is given, e.g. for CCPA obs, by
@@ -574,8 +596,8 @@ VX Parameters for Observations
    * The file name templates may represent file names only, or they may
      include leading relative directories.
 
-   * The default values of these variables for the CCPA, NOHRSC, and NDAS
-     obs types contain only one pair of values (because these obs types
+   * The default values of these variables for the CCPA, NOHRSC, NDAS, and
+     GDAS obs types contain only one pair of values (because these obs types
      contain only one set of files that we use in the verification) while
      the default value for the MRMS obs type contains two pairs of values,
      one for the set of files that contains composite reflectivity data
@@ -599,7 +621,7 @@ VX Parameters for Observations
      obs type is needed at at least some hours.  That ``get_obs`` task first
      checks whether all the necessary obs files for that day already exist
      at the locations specified by the full path template(s) (which are
-     obtained by combining the base directories [CCPA|NOHRSC|MRMS|NDAS]_OBS_DIR
+     obtained by combining the base directories [CCPA|NOHRSC|MRMS|NDAS|GDAS]_OBS_DIR
      with the file name template(s)).  If for a given day one or more of
      these obs files do not exist on disk, the ``get_obs`` task will retrieve
      "raw" versions of these files from a data store (e.g. NOAA's HPSS)
@@ -679,7 +701,7 @@ VX Parameters for Observations
    Different forecast model data have different particulate matter variables that must be verified differently
    with AIRNOW observations.  Valid options are ``RRFS`` and ``HRRR``.
 
-``OBS_DATA_STORE_[CCPA|NOHRSC|MRMS|NDAS|AERONET|AIRNOW|GOESAOD|GOESADP]``: (Defaults: ``[hpss|hpss|hpss|hpss|hpss|hpss|aws|aws]``)
+``OBS_DATA_STORE_[CCPA|NOHRSC|MRMS|NDAS|GDAS|AERONET|AIRNOW|GOESAOD|GOESADP]``: (Defaults: ``[hpss|hpss|hpss|hpss|hpss|hpss|hpss|aws|aws]``)
    Data repository to retrieve observation data from. Valid values are "aws" and/or "hpss", see
    ``parm/data_locations.yaml`` for info on these data stores.
 
@@ -689,6 +711,10 @@ VX Parameters for Observations
    prepbufr files in NDAS observations.  These files will contain the
    observed surface (SFC) and upper-air (UPA) fields in NetCDF format
    (instead of NDAS's native prepbufr format).
+
+``OBS_GDAS_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT``: (Default: ``'{{ verification.OBS_GDAS_FN_TEMPLATES[1] }}.nc'``)
+   Same as ``OBS_NDAS_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT`` but for GDAS
+   observations.
 
 ``NUM_MISSING_OBS_FILES_MAX``: (Default: 0)
    For verification tasks that need observational data, this specifies
@@ -720,7 +746,63 @@ VX Parameters for Forecasts
 
 ``FCST_FN_TEMPLATE``: (Default: ``'srw.t{init?fmt=%H?shift=-${time_lag}}z.prslev.f{lead?fmt=%HHH?shift=${time_lag}}.{{ verification.VX_FCST_MODEL_NAME }}.grib2'``)
    METplus template for the names of the forecast files to use as inputs
-   to the verification tasks.
+   to the verification tasks.  This can be a single string, which is then
+   used for all forecast members, or a list of strings with one entry per
+   member, in order from member ``ENSMEM_INDX_MIN`` to member
+   ``ENSMEM_INDX_MAX`` (i.e. with ``NUM_ENS_MEMBERS`` entries).  In either
+   case, the template may contain the following variables, which are
+   replaced by the corresponding values for each member:
+
+   * ``${ensmem_name}``: the member's name (e.g. *mem002*)
+   * ``${ensmem_indx}``: the member's index, zero-padded to
+     ``VX_NDIGITS_ENSMEM_NAMES`` digits (e.g. *002*)
+   * ``${time_lag}``: the member's time lag (from ``ENS_TIME_LAG_HRS``), in
+     seconds
+
+   For example, if the files of member 2 are named
+
+   .. code-block:: console
+
+      mem002/fcst.m002.f006.grib2
+
+   the single template
+
+   .. code-block:: console
+
+      '${ensmem_name}/fcst.m${ensmem_indx}.f{lead?fmt=%HHH}.grib2'
+
+   can be used for all members (with ``ENSMEM_INDX_MIN`` set to match the
+   forecast's numbering).
+
+   For a time-lagged member (see ``ENS_TIME_LAG_HRS``), the cycle time is
+   not the member's initialization time: the member was initialized earlier,
+   by its time lag.  When looking for the member's files, METplus fills in
+   ``{init}`` with the cycle time and ``{lead}`` with the cycle's lead time,
+   so the template must shift both by ``${time_lag}`` (in seconds):
+
+   * ``shift=-${time_lag}`` in ``{init}`` moves the initialization time back
+     to the member's actual initialization time;
+   * ``shift=${time_lag}`` in ``{lead}`` lengthens the lead time by the lag,
+     which restores the valid time to the intended one (the cycle time plus
+     the cycle's lead time).
+
+   For example, with the template
+
+   .. code-block:: console
+
+      'fcst.t{init?fmt=%H?shift=-${time_lag}}z.f{lead?fmt=%HHH?shift=${time_lag}}.grib2'
+
+   for a member with a 12-hour lag, at cycle 12Z and lead hour 6 (valid at
+   18Z), the member was initialized at 00Z, and its forecast valid at 18Z
+   has lead hour 18, so the file read is *fcst.t00z.f018.grib2*.  If the
+   initialization time also appears in a directory name, it must be shifted
+   there as well.
+
+   If the names of the subdirectories containing the forecast files depend
+   on the forecast time or the member, i.e. contain METplus time fields
+   (e.g. ``{init?fmt=%Y%m%d%H?shift=-${time_lag}}``) or ``${...}`` variables
+   (e.g. ``${ensmem_name}``), include those subdirectories here rather than
+   in ``VX_FCST_INPUT_BASEDIR``.
 
 ``FCST_FN_TEMPLATE_PCPCOMBINE_OUTPUT``:
    **Default:**
@@ -734,15 +816,37 @@ VX Parameters for Forecasts
    forecast output.  These files will contain forecast accumulated
    precipitation in NetCDF format for various accumulation intervals.
 
+``VX_CLIMO_MEAN_INPUT_DIR``, ``VX_CLIMO_MEAN_INPUT_TEMPLATE``: (Default: ``''``)
+   Directory and METplus file name template of the files containing the
+   mean of the climatology to use in the GridStat and PointStat
+   verification tasks, e.g. for anomaly statistics.  The template is
+   relative to the directory and may include subdirectories, which may
+   contain METplus time templates (e.g. ``{valid?fmt=%m}/...``); any
+   time-dependent subdirectories should be included in the template
+   rather than in the directory.  For example, for the NCEP 1x1-degree
+   daily climatology, these may be set to ``'/path/to/climo'`` and
+   ``'cmean_1d.1979{valid?fmt=%m%d}'``.  If these are left empty, no
+   climatology is used.  The climatology files are assumed to contain the
+   verified fields with the same names and levels as in the forecast
+   files.  If ``VX_CLIMO_MEAN_INPUT_DIR`` is set, the PointStat tasks also
+   write SAL1L2 lines (partial sums of anomalies from the climatological
+   mean) to their output.
+
+``VX_CLIMO_STDEV_INPUT_DIR``, ``VX_CLIMO_STDEV_INPUT_TEMPLATE``: (Default: ``''``)
+   Same as ``VX_CLIMO_MEAN_INPUT_DIR`` and ``VX_CLIMO_MEAN_INPUT_TEMPLATE``
+   but for the standard deviation of the climatology (e.g.
+   ``'/path/to/climo'`` and ``'cstdv_1d.1979{valid?fmt=%m%d}'`` for the NCEP
+   1x1-degree climatology).
+
 ``VX_NDIGITS_ENSMEM_NAMES``: (Default: 3)
    Number of digits to assume/use in the forecast ensemble member identifier
    string used in directory and file names and other instances in which the
    ensemble member needs to be identified.  For example, if this is set to
    3, the identifier for ensemble member 4 will be "mem004", while if it's
-   set to 2, the identifier will be "mem04".  This is useful when verifying
-   staged forecast files from a forecasting model/system other than the
-   SRW that uses a different number of digits in the ensemble member 
-   identifier string.
+   set to 2, the identifier will be "mem04".  The same number of digits is
+   used for ``${ensmem_indx}`` in ``FCST_FN_TEMPLATE`` (e.g. "004" or "04").
+   Set this to match the number of digits in the member numbers used by the
+   forecast (e.g. in its directory or file names).
 
 ``NUM_MISSING_FCST_FILES_MAX``: (Default: 0)
    For verification tasks that need forecast data, this specifies the
@@ -750,16 +854,72 @@ VX Parameters for Forecasts
    If more than this number are missing, the verification task will exit
    with an error.
 
-``VX_MASK``: (Default: [])
-   Name(s) of the sub-grid(s) of the forecast domain to verify on. Valid grids are found in the
-   `MET Users Guide <https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/appendixB.html#grids>`__
-   or under ``dtc-vx-workflow/parm/metplus/GRIDNAME.poly``. Users can also include custom verification domains
-   by adding their own ``GRIDNAME.poly`` files in that location. A script for visualizing these custom domains,
-   ``dtc-vx-workflow/parm/metplus/plot_met_poly_points.py``, is also included.
+``VX_MASKS``: (Default: [])
+   Names of the verification masks, i.e. the regions to verify over.  The workflow does not check
+   that each region overlaps the forecast domain.  Each name may be listed only once.  For each
+   name, the workflow uses the file ``<name>.poly`` or ``<name>.nc`` in the first of the following
+   directories that contains one:
 
-``VX_TASKS``: (Default: 1)
-   Number of verification tasks to run in parallel; this works for METplus tools that work on
-   sequential forecast hours, and so can be run simultaneously.
+   #. ``VX_MASK_DIR`` (if set), which contains the user's own masks.
+   #. ``parm/metplus/vx_masks`` in the workflow, which contains the masks that come with the
+      workflow.
+   #. ``share/met/poly`` in the MET installation (``MET_INSTALL_DIR``), which contains the masks
+      that come with MET, e.g. ``CONUS``, ``EAST`` and ``WEST`` (see the
+      `MET User's Guide <https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/appendixB.html#grids>`__).
+
+   A ``.poly`` file lists the latitudes and longitudes of the vertices of a polygon.  A ``.nc``
+   file is a NetCDF file containing a gridded mask, e.g. one made with MET's ``gen_vx_mask`` tool
+   (see ``VX_MASK_DIR``).  A directory may not contain both a ``.poly`` and a ``.nc`` file for the
+   same mask.  If a mask has a file in more than one of the directories, the first one found is
+   used, and the experiment generation log says which.  If no file is found for a mask,
+   experiment generation stops with an error that lists the directories searched.
+
+   The script ``parm/metplus/vx_masks/plot_met_poly_points.py`` plots the polygon in a ``.poly``
+   file on a map.
+
+``VX_MASK_DIR``: (Default: ``''``)
+   Directory containing the user's own verification mask files (see ``VX_MASKS``).  A file in this
+   directory takes precedence over one of the same name in ``parm/metplus/vx_masks`` or the MET
+   installation.  If empty, it is not searched.  It must be an absolute path to an existing
+   directory.  To specify a directory in the clone of the workflow, use the top-level directory of
+   the clone, i.e. ``user.HOMEdir``, in the value of ``VX_MASK_DIR``, e.g.
+   ``'{{ user.HOMEdir }}/my_masks'``.
+
+   A gridded (``.nc``) mask can be made with MET's ``gen_vx_mask`` tool from, for example, a
+   ``.poly`` file, a shapefile, or a threshold on a gridded field (see the
+   `MET User's Guide <https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/masking.html>`__).
+   For example, the following commands (from
+   `METplus Discussion #3186 <https://github.com/dtcenter/METplus/discussions/3186>`__) make a mask
+   of the US states of Oregon, Washington and California on NCEP grid G184, using the Natural Earth
+   shapefile of states and provinces, ``ne_110m_admin_1_states_provinces`` (from
+   https://www.naturalearthdata.com/downloads/110m-cultural-vectors/):
+
+   .. code-block:: console
+
+      gis_dump_dbf ne_110m_admin_1_states_provinces.dbf > dbf.txt
+      gen_vx_mask G184 ne_110m_admin_1_states_provinces.shp OR_WA_CA.nc -type shape \
+                  -shape_str name Oregon,Washington,California -name OR_WA_CA
+
+   MET's ``gis_dump_dbf`` utility prints the attributes of each shape in the shapefile, which show
+   how to select shapes with ``-shape_str`` (here, the states' names are in the ``name``
+   attribute).  ``-shape_str name ...`` selects the shapes whose ``name`` attribute is one of the
+   given strings, and ``-name`` sets the name of the mask variable in the file.  ``gen_vx_mask``
+   can also be run several times, passing the output of one run as the input grid of the next, to
+   combine masks.  Name the file ``<name>.nc``, where ``<name>`` is the name listed in
+   ``VX_MASKS`` (here, ``OR_WA_CA``), and put it in ``VX_MASK_DIR``.  The mask's grid need not be
+   the verification grid: Grid-Stat and Point-Stat both accept a mask on a different grid, and
+   Grid-Stat regrids it to the verification grid using nearest-neighbor interpolation.  A mask on
+   a finer grid gives more accurate region edges.
+
+``VX_NPROCS``: (Default: 1)
+   Number of processes to run in parallel within each job that runs a METplus tool on a set of
+   hours (forecast hours, or observation valid hours for PB2NC); the hours are divided among the
+   processes.  Here, a "job" is a single run of a Rocoto task for a given cycle (i.e. a single
+   batch job submitted by the workflow manager, Rocoto, to the job scheduler, e.g. Slurm).  The
+   value of ``VX_NPROCS`` is the default value used for the ``NPROCS`` setting of each
+   tool-specific section (e.g. ``gridstat.NPROCS``), which can be set separately for each tool.
+   A tool's ``NPROCS`` also determines the number of cores requested for its jobs (one per
+   process) and, by default, their memory (``execution.memory``).
 
 
 
@@ -777,11 +937,9 @@ Unlike the above sections, each of these sections contains an ``execution:`` sub
 This section describes the valid ``point2grid:`` config settings.
 
 ``execution:``
-   ``tasks_per_node``: (Default: ``'{{ point2grid.TASKS }}'``)
-
    ``walltime``: (Default: ``'01:00:00'``)
 
-   ``memory``: (Default: ``'{{ 2 * point2grid.TASKS }}G'``)
+   ``memory``: (Default: ``'{{ 2 * point2grid.NPROCS }}G'``)
 
 ``REGRID_METHOD``: (Default: ``'BILIN'``)
    The method to interpolate point observations to the specified grid.
@@ -794,8 +952,10 @@ This section describes the valid ``point2grid:`` config settings.
   * 2: low quality
   * 3: no retrieval quality flag
 
-``TASKS``: (Default: 1)
-   The number of Point2Grid instances to run in parallel
+``NPROCS``: (Default: ``'{{ verification.VX_NPROCS }}'``)
+   The number of processes to run in parallel in each Point2Grid job; each process runs Point2Grid
+   (through METplus) on its share of the forecast hours for which the point obs need to be gridded
+   onto the forecast grid (see ``VX_NPROCS``)
 
 .. _regriddataplane:
 
@@ -805,14 +965,14 @@ This section describes the valid ``point2grid:`` config settings.
 This section describes the valid ``regriddataplane:`` config settings.
 
 ``execution:``
-   ``tasks_per_node``: (Default: ``'{{ regriddataplane.TASKS }}'``)
-       
    ``walltime``: (Default: ``'00:30:00'``)
 
-   ``memory``: (Default: ``'{{ 10 * regriddataplane.TASKS }}G'``)
+   ``memory``: (Default: ``'{{ 10 * regriddataplane.NPROCS }}G'``)
 
-``TASKS``: (Default: 1)
-   The number of RegridDataPlane instances to run in parallel
+``NPROCS``: (Default: ``'{{ verification.VX_NPROCS }}'``)
+   The number of processes to run in parallel in each RegridDataPlane job; each process runs
+   RegridDataPlane (through METplus) on its share of the forecast hours for which the obs need to
+   be interpolated onto the forecast grid (see ``VX_NPROCS``)
 
 ``REGRID_METHOD``: (Default: ``MAXGAUSS``)
    Regridding method. See https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/reformat_grid.html#optional-arguments-for-regrid-data-plane for valid options
@@ -833,14 +993,13 @@ This section describes the valid ``regriddataplane:`` config settings.
 This section describes the valid ``mode:`` config settings.
      
 ``execution:``
-   ``tasks_per_node``: (Default: ``'{{ mode.TASKS }}'``)
-       
    ``walltime``: (Default: ``'01:00:00'``)
 
-   ``memory``: (Default: ``'{{ 10 * mode.TASKS }}G'``)
+   ``memory``: (Default: ``'{{ 10 * mode.NPROCS }}G'``)
 
-``TASKS``: (Default: 1)
-   The number of MODE instances to run in parallel
+``NPROCS``: (Default: ``'{{ verification.VX_NPROCS }}'``)
+   The number of processes to run in parallel in each MODE job; each process runs MODE (through
+   METplus) on its share of the forecast hours (see ``VX_NPROCS``)
 
 ``CONV_RADIUS``: (Default: ``[ 5 ]``)
    The radius of a circular convolution applied to the raw fields for defining MODE objects. This variable is a list, as multiple convolutional radii may be specified.
@@ -877,8 +1036,6 @@ This section describes the valid ``mode:`` config settings.
 This section describes the valid ``tcpairs:`` config settings.
 
 ``execution:``
-   ``tasks_per_node``: (Default: ``1``)
-
    ``walltime``: (Default: ``'00:10:00'``)
 
    ``memory``: (Default: ``'2G'``)
@@ -899,8 +1056,6 @@ This section describes the valid ``tcpairs:`` config settings.
 This section describes the valid ``tcstat:`` config settings.
 
 ``execution:``
-   ``tasks_per_node``: (Default: ``1``)
-
    ``walltime``: (Default: ``'00:10:00'``)
 
    ``memory``: (Default: ``'2G'``)
@@ -921,8 +1076,6 @@ This section describes the valid ``tcstat:`` config settings.
 This section describes the valid ``tcrmw:`` config settings.
 
 ``execution:``
-   ``tasks_per_node``: (Default: ``1``)
-
    ``walltime``: (Default: ``'00:30:00'``)
 
    ``memory``: (Default: ``'2G'``)

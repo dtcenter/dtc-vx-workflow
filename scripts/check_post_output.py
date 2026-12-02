@@ -13,7 +13,7 @@ from string import Template
 
 import uwtools.api.config as uwconfig
 
-from python_utils import setup_logging
+from python_utils import get_ensmem_info, setup_logging
 from set_leadhrs import set_leadhrs
 
 
@@ -30,48 +30,44 @@ def check_post_output(config_file: str, cdate: str, ensmem_index: int) -> None:
     cdate : str
         Eight-digit cycle date in ``YYYYMMDDHH`` format.
     ensmem_index : int
-        Ensemble member index (0-based; use 0 for deterministic runs).
+        Index of the forecast (ensemble) member, from ENSMEM_INDX_MIN to ENSMEM_INDX_MAX
+        (ENSMEM_INDX_MIN for deterministic runs).
     """
     lgr = logging.getLogger(__name__)
 
     cfg = uwconfig.get_yaml_config(config=config_file)
     vxcfg = cfg["verification"]
     wfcfg = cfg["workflow"]
-    enscfg = cfg["ensemble"]
 
-    # Get time lag in seconds for this member; deterministic uses index 0
-    i = max(ensmem_index - 1, 0)
-    time_lag = int(enscfg["ENS_TIME_LAG_HRS"][i]) * 3600
+    # Get the member's name, time lag (in seconds), and forecast file name template
+    ensmem_info = get_ensmem_info(cfg, ensmem_index)
+    lgr.debug(f"{ensmem_info=}")
 
     # Make a dictionary of variables that may need to be substituted; these will be used to replace
     # bash-like variables in some strings. This is needed to maintain some functionality while we
     # still have a mix of bash and python exscripts.
-    subvars = {
-            "ensmem_name": f"mem{str(ensmem_index).zfill(vxcfg['VX_NDIGITS_ENSMEM_NAMES'])}",
-            "time_lag": time_lag,
-              }
+    subvars = ensmem_info.get_fn_template_vars()
 
-# Build forecast filename template
-    fn_template = vxcfg["FCST_FN_TEMPLATE"][i]
-
+    # Substitute values for the variables in the forecast file name template.
+    fn_template = Template(ensmem_info.fcst_fn_template).substitute(subvars)
     lgr.debug(f"{fn_template=}")
-    fn_template=Template(fn_template).substitute(subvars)
     lgr.info(
         f"Checking post-processed output files for cycle {cdate}, "
         f"member index {ensmem_index}"
     )
-    lgr.debug(f"{fn_template=}")
-    lgr.debug(f"{time_lag=}")
 
+    # Use verbose output so that the log file always lists which files
+    # were/weren't found, not just the ones missing when the check fails.
     set_leadhrs(
         date_init=cdate,
         lhr_min=0,
         lhr_max=wfcfg["FCST_LEN_HRS"],
         lhr_intvl=vxcfg["VX_FCST_OUTPUT_INTVL_HRS"],
         base_dir=vxcfg["VX_FCST_INPUT_BASEDIR"],
-        time_lag=time_lag,
+        time_lag=ensmem_info.time_lag,
         fn_template=fn_template,
         num_missing_files_max=vxcfg["NUM_MISSING_FCST_FILES_MAX"],
+        verbose=True,
     )
 
     lgr.info(f"Post-processed output file check completed successfully for cycle {cdate}.")
@@ -91,7 +87,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--ensmem_index", required=True, type=int,
-        help="Ensemble member index (use 0 for deterministic)",
+        help="Ensemble member index (ENSMEM_INDX_MIN for deterministic)",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true",

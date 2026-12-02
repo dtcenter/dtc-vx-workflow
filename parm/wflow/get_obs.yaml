@@ -17,13 +17,12 @@ default_task_get_obs: &default_task_get_obs
     LOGDIR:
       cyclestr:
         value: '&LOGDIR;'
-    nprocs: '{{ verification_resources.execution.nodes * verification_resources.execution.tasks_per_node }}'
   join:
     cyclestr:
       value: '&LOGDIR;/{{ jobname }}_@Y@m@d@H&LOGEXT;'
   memory: '{{ "2G" if user.MACHINE not in ["NOAACLOUD"] }}'
   native: '{{ platform.SCHED_NATIVE_CMD }}'
-  nodes: '{{ verification_resources.execution.nodes }}:ppn={{ verification_resources.execution.tasks_per_node }}'
+  nodes: '{{ verification_resources.execution.nodes }}:ppn=1'
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
   queue: '&QUEUE_DEFAULT;'
 
@@ -35,7 +34,7 @@ task_get_obs_goes_aod:
     OBTYPE: 'GOESAOD'
     FHR: '{% for h in range(0, workflow.FCST_LEN_HRS+1) %}{{ " %02d" % h  }}{% endfor %}'
   native: '{% if platform.get("SCHED_NATIVE_CMD_HPSS") %}{{ platform.SCHED_NATIVE_CMD_HPSS }}{% else %}{{ platform.SCHED_NATIVE_CMD}}{% endif %}'
-  partition: '{% if platform.get("PARTITION_HPSS") %}&PARTITION_HPSS;{% else %}None{% endif %}'
+  partition: '{{ "&PARTITION_HPSS;" if platform.get("PARTITION_HPSS") }}'
   queue: "&QUEUE_HPSS;"
   walltime: 02:00:00
 
@@ -47,7 +46,7 @@ task_get_obs_goes_adp:
     OBTYPE: 'GOESADP'
     FHR: '{% for h in range(0, workflow.FCST_LEN_HRS+1) %}{{ " %02d" % h  }}{% endfor %}'
   native: '{% if platform.get("SCHED_NATIVE_CMD_HPSS") %}{{ platform.SCHED_NATIVE_CMD_HPSS }}{% else %}{{ platform.SCHED_NATIVE_CMD}}{% endif %}'
-  partition: '{% if platform.get("PARTITION_HPSS") %}&PARTITION_HPSS;{% else %}None{% endif %}'
+  partition: '{{ "&PARTITION_HPSS;" if platform.get("PARTITION_HPSS") }}'
   queue: "&QUEUE_HPSS;"
   walltime: 02:00:00
 
@@ -74,7 +73,6 @@ task_get_obs_airnow:
   partition: '{{ "&PARTITION_HPSS;" if platform.get("PARTITION_HPSS") }}'
   queue: "&QUEUE_HPSS;"
   walltime: '{{ verification_resources.execution.get_obs.airnow.walltime }}'
-
 
 task_get_obs_ccpa:
   <<: *default_task_get_obs
@@ -125,3 +123,14 @@ task_get_obs_ndas:
   native: '{{ platform.SCHED_NATIVE_CMD_HPSS if platform.get("SCHED_NATIVE_CMD_HPSS") else platform.SCHED_NATIVE_CMD }}'
   partition: '{{ "&PARTITION_HPSS;" if platform.get("PARTITION_HPSS") }}'
   walltime: "{{ verification_resources.execution.get_obs.ndas.walltime }}"
+
+task_get_obs_gdas:
+  <<: *default_task_get_obs
+  command: "&JOBSdir;/GET_VERIF_OBS.sh"
+  envars:
+    <<: *default_vars
+    OBTYPE: 'GDAS'
+  queue: "&QUEUE_HPSS;"
+  native: '{{ platform.SCHED_NATIVE_CMD_HPSS if platform.get("SCHED_NATIVE_CMD_HPSS") else platform.SCHED_NATIVE_CMD }}'
+  partition: '{{ "&PARTITION_HPSS;" if platform.get("PARTITION_HPSS") }}'
+  walltime: "{{ verification_resources.execution.get_obs.gdas.walltime }}"

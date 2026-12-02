@@ -17,13 +17,12 @@ default_task_verify_ens: &default_task_verify_ens
     LOGDIR:
       cyclestr:
         value: '&LOGDIR;'
-    nprocs: '{{ verification_resources.execution.nodes * verification_resources.execution.tasks_per_node }}'
   join:
     cyclestr:
       value:  '&LOGDIR;/{{ jobname }}_@Y@m@d@H&LOGEXT;'
   memory: '{{ "2G" if user.MACHINE not in ["WCOSS2", "NOAACLOUD"] }}'
   native: '{{ platform.SCHED_NATIVE_CMD }}'
-  nodes: '{{ verification_resources.execution.nodes }}:ppn={{ verification_resources.execution.tasks_per_node }}'
+  nodes: '{{ verification_resources.execution.nodes }}:ppn=1'
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
   queue: '&QUEUE_DEFAULT;'
 
@@ -46,7 +45,7 @@ metatask_GenEnsProd_EnsembleStat_APCP_all_accums:
       FCST_LEVEL: 'A#ACCUM_HH#'
       OMP_NUM_THREADS: '{{ genensprod.execution.threads }}'
     memory: '{{ genensprod.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.NPROCS }}'
     walltime: "{{ genensprod.execution.walltime }}"
     dependency:
       metataskdep_pcpcombine_fcst:
@@ -62,7 +61,7 @@ metatask_GenEnsProd_EnsembleStat_APCP_all_accums:
       METPLUSTOOLNAME: 'ENSEMBLESTAT'
       OMP_NUM_THREADS: '{{ ensemblestat.execution.threads }}'
     memory: '{{ ensemblestat.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.NPROCS }}'
     walltime: "{{ ensemblestat.execution.walltime }}"
     dependency:
       and:
@@ -92,7 +91,7 @@ metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums:
       FCST_LEVEL: 'A#ACCUM_HH#'
       OMP_NUM_THREADS: '{{ genensprod.execution.threads }}'
     memory: '{{ genensprod.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.NPROCS }}'
     walltime: "{{ genensprod.execution.walltime }}"
     dependency:
       and:
@@ -109,7 +108,7 @@ metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums:
       METPLUSTOOLNAME: 'ENSEMBLESTAT'
       OMP_NUM_THREADS: '{{ ensemblestat.execution.threads }}'
     memory: '{{ ensemblestat.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.NPROCS }}'
     walltime: "{{ ensemblestat.execution.walltime }}"
     dependency:
       and:
@@ -139,7 +138,7 @@ metatask_GenEnsProd_EnsembleStat_REFC_RETOP:
       FCST_LEVEL: 'L0'
       OMP_NUM_THREADS: '{{ genensprod.execution.threads }}'
     memory: '{{ genensprod.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.NPROCS }}'
     walltime: "{{ genensprod.execution.walltime }}"
     dependency:
       and:
@@ -157,17 +156,17 @@ metatask_GenEnsProd_EnsembleStat_REFC_RETOP:
       FCST_LEVEL: 'L0'
       OMP_NUM_THREADS: '{{ ensemblestat.execution.threads }}'
     memory: '{{ ensemblestat.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.NPROCS }}'
     walltime: "{{ ensemblestat.execution.walltime }}"
     dependency:
       and:
         sh_mrms_obs_available: &all_get_obs_mrms_complete
           attrs:
             shell: /bin/bash
-          command: find {{ workflow.WFLOW_FLAG_FILES_DIR }} -name "get_obs_mrms_*_complete.txt" -exec basename {} \; 2>/dev/null |
-            grep -oE '[0-9]{8}' |
-            awk -F/ -v s={{ workflow.OBS_DAYS_ALL_CYCLES_INST[0] }} -v e={{ workflow.OBS_DAYS_ALL_CYCLES_INST[-1] }} '($NF >= s && $NF <= e)' |
-            test $(wc -l) -ge {{ workflow.OBS_DAYS_ALL_CYCLES_INST|length }}
+          command: '&USHdir;/check_flag_file_presence.sh
+            "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+            "get_obs_mrms_*_complete.txt"
+            {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_#FIELD_GROUP#
@@ -175,50 +174,50 @@ metatask_GenEnsProd_EnsembleStat_REFC_RETOP:
 metatask_GenEnsProd_EnsembleStat_SFC_UPA:
   var:
     FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
-  task_run_MET_GenEnsProd_vx_#FIELD_GROUP#: &task_GenEnsProd_NDAS
+  task_run_MET_GenEnsProd_vx_#FIELD_GROUP#: &task_GenEnsProd_SFC_UPA
     <<: *default_task_verify_ens
     attrs:
       <<: *default_ens_attrs
       maxtries: !int "{{ genensprod.execution.tries }}"
     command: "&JOBSdir;/GENENSPROD_OR_ENSEMBLESTAT.sh"
-    envars: &envars_GenEnsProd_NDAS
+    envars: &envars_GenEnsProd_SFC_UPA
       <<: *default_vars
-      OBS_DIR: '&NDAS_OBS_DIR;'
+      OBS_DIR: '&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR;'
       FIELD_GROUP: '#FIELD_GROUP#'
       METPLUSTOOLNAME: 'GENENSPROD'
-      OBTYPE: 'NDAS'
+      OBTYPE: '{{ verification.VX_OBTYPE_SFC_UPA }}'
       ACCUM_HH: '01'
       FCST_LEVEL: 'all'
       OMP_NUM_THREADS: '{{ genensprod.execution.threads }}'
     memory: '{{ genensprod.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.NPROCS }}'
     walltime: "{{ genensprod.execution.walltime }}"
     dependency:
       metataskdep_check_post_output:
          <<: *check_post_output
   task_run_MET_EnsembleStat_vx_#FIELD_GROUP#:
-    <<: *task_GenEnsProd_NDAS
+    <<: *task_GenEnsProd_SFC_UPA
     attrs:
       <<: *default_ens_attrs
       maxtries: !int "{{ ensemblestat.execution.tries }}"
     envars:
-      <<: *envars_GenEnsProd_NDAS
+      <<: *envars_GenEnsProd_SFC_UPA
       METPLUSTOOLNAME: 'ENSEMBLESTAT'
       OMP_NUM_THREADS: '{{ ensemblestat.execution.threads }}'
     memory: '{{ ensemblestat.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ ensemblestat.NPROCS }}'
     walltime: "{{ ensemblestat.execution.walltime }}"
     dependency:
       and:
         # Check that the flag files that indicate that the Pb2NC tasks
         # are complete are all present before launching any PcpCombine task.
-        sh_pb2nc_ndas_complete: &all_pb2nc_obs_ndas_complete
+        sh_pb2nc_sfc_upa_complete: &all_pb2nc_obs_sfc_upa_complete
           attrs:
             shell: /bin/bash
-          command: find {{ workflow.WFLOW_FLAG_FILES_DIR }} -name "NDAS_nc_obs_*_ready.txt" -exec basename {} \; 2>/dev/null |
-            grep -oE '[0-9]{8}' |
-            awk -F/ -v s={{ workflow.OBS_DAYS_ALL_CYCLES_INST[0] }} -v e={{ workflow.OBS_DAYS_ALL_CYCLES_INST[-1] }} '($NF >= s && $NF <= e)' |
-            test $(wc -l) -ge {{ workflow.OBS_DAYS_ALL_CYCLES_INST|length }}
+          command: '&USHdir;/check_flag_file_presence.sh
+            "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+            "{{ verification.VX_OBTYPE_SFC_UPA }}_nc_obs_*_ready.txt"
+            {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_#FIELD_GROUP#
@@ -242,7 +241,7 @@ metatask_GridStat_APCP_all_accums_ensmean:
       FCST_LEVEL: 'A#ACCUM_HH#'
       OMP_NUM_THREADS: 4
     memory: '{{ gridstat_ensmean.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensmean.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensmean.NPROCS }}'
     walltime: "{{ gridstat_ensmean.execution.walltime }}"
     dependency:
       and:
@@ -271,7 +270,7 @@ metatask_GridStat_APCP_all_accums_ensprob:
       FCST_LEVEL: 'A#ACCUM_HH#'
       OMP_NUM_THREADS: 4
     memory: '{{ gridstat_ensprob.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensprob.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensprob.NPROCS }}'
     walltime: "{{ gridstat_ensprob.execution.walltime }}"
     dependency:
       and:
@@ -280,7 +279,6 @@ metatask_GridStat_APCP_all_accums_ensprob:
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_APCP#ACCUM_HH#h
-
 
 metatask_GridStat_ASNOW_all_accums_ensmean:
   var:
@@ -301,7 +299,7 @@ metatask_GridStat_ASNOW_all_accums_ensmean:
       FCST_LEVEL: 'A#ACCUM_HH#'
       OMP_NUM_THREADS: 4
     memory: '{{ gridstat_ensmean.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensmean.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensmean.NPROCS }}'
     walltime: "{{ gridstat_ensmean.execution.walltime }}"
     dependency:
       and:
@@ -330,7 +328,7 @@ metatask_GridStat_ASNOW_all_accums_ensprob:
       FCST_LEVEL: 'A#ACCUM_HH#'
       OMP_NUM_THREADS: 4
     memory: '{{ gridstat_ensprob.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensprob.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensprob.NPROCS }}'
     walltime: "{{ gridstat_ensprob.execution.walltime }}"
     dependency:
       and:
@@ -339,7 +337,6 @@ metatask_GridStat_ASNOW_all_accums_ensprob:
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_ASNOW#ACCUM_HH#h
-
 
 metatask_GridStat_REFC_RETOP_ensprob:
   var:
@@ -360,7 +357,7 @@ metatask_GridStat_REFC_RETOP_ensprob:
       FCST_LEVEL: 'L0'
       OMP_NUM_THREADS: 4
     memory: '{{ gridstat_ensprob.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensprob.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensprob.NPROCS }}'
     walltime: "{{ gridstat_ensprob.execution.walltime }}"
     dependency:
       and:
@@ -381,23 +378,22 @@ metatask_PointStat_SFC_UPA_ensmean:
     command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT_ENSMEAN.sh"
     envars:
       <<: *default_vars
-      OBS_DIR: '&NDAS_OBS_DIR;'
+      OBS_DIR: '&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR;'
       FIELD_GROUP: '#FIELD_GROUP#'
       METPLUSTOOLNAME: 'POINTSTAT'
-      OBTYPE: 'NDAS'
+      OBTYPE: '{{ verification.VX_OBTYPE_SFC_UPA }}'
       ACCUM_HH: '01'
       FCST_LEVEL: 'all'
     memory: '{{ pointstat_ensmean.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat_ensmean.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat_ensmean.NPROCS }}'
     walltime: "{{ pointstat_ensmean.execution.walltime }}"
     dependency:
       and:
-        sh_all_pb2nc_obs_ndas_complete:
-          <<: *all_pb2nc_obs_ndas_complete
+        sh_all_pb2nc_obs_sfc_upa_complete:
+          <<: *all_pb2nc_obs_sfc_upa_complete
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_#FIELD_GROUP#
-
 
 metatask_PointStat_SFC_UPA_ensprob:
   var:
@@ -410,19 +406,19 @@ metatask_PointStat_SFC_UPA_ensprob:
     command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT_ENSPROB.sh"
     envars:
       <<: *default_vars
-      OBS_DIR: '&NDAS_OBS_DIR;'
+      OBS_DIR: '&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR;'
       FIELD_GROUP: '#FIELD_GROUP#'
       METPLUSTOOLNAME: 'POINTSTAT'
-      OBTYPE: 'NDAS'
+      OBTYPE: '{{ verification.VX_OBTYPE_SFC_UPA }}'
       ACCUM_HH: '01'
       FCST_LEVEL: 'all'
     memory: '{{ pointstat_ensprob.execution.memory }}'
-    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat_ensprob.execution.tasks_per_node }}'
+    nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat_ensprob.NPROCS }}'
     walltime: "{{ pointstat_ensprob.execution.walltime }}"
     dependency:
       and:
-        sh_all_pb2nc_obs_ndas_complete:
-          <<: *all_pb2nc_obs_ndas_complete
+        sh_all_pb2nc_obs_sfc_upa_complete:
+          <<: *all_pb2nc_obs_sfc_upa_complete
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_#FIELD_GROUP#

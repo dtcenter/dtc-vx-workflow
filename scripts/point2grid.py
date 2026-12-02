@@ -15,7 +15,7 @@ from string import Template
 
 import uwtools.api.config as uwconfig
 
-from python_utils import render_metplus_confs, run_metplus, setup_logging
+from python_utils import get_ensmem_info, render_metplus_confs, run_metplus, setup_logging
 from set_leadhrs import set_leadhrs
 
 def point2grid(config_file,cdate,obs_dir,field_group,obtype,fcst_level):
@@ -53,7 +53,7 @@ def point2grid(config_file,cdate,obs_dir,field_group,obtype,fcst_level):
     * Generates a configuration file from the Point2Grid.conf jinja template for each lead hour
       using `render_metplus_confs`
     * Executes :func:`run_metplus` for each rendered .conf file through a `multiprocessing.Pool` of
-      ``vxcfg['VX_TASKS']`` workers.
+      ``cfg['point2grid']['NPROCS']`` worker processes.
     * A METplus log file is written for each parallel task.
     """
     lgr = logging.getLogger(__name__)
@@ -69,12 +69,17 @@ def point2grid(config_file,cdate,obs_dir,field_group,obtype,fcst_level):
     if not Path(obs_dir).is_dir():
         raise FileNotFoundError(f"OBS_DIR does not exist or is not a directory:\n{obs_dir=}")
 
+    # This tool is run only for a single (deterministic) forecast, i.e. it does not loop over
+    # ensemble members; the forecast is taken to be the member with index ENSMEM_INDX_MIN. For
+    # consistency with the other vx scripts, get_ensmem_info() is called to get the member's name
+    # and forecast file name template, so that FCST_FN_TEMPLATE may contain ${ensmem_name}.
+    # The time lag is kept at 0 because this tool does not honor time lag shifts.
+    ensmem_info = get_ensmem_info(cfg, cfg["ensemble"]["ENSMEM_INDX_MIN"])
+
     # Make a dictionary of variables that may need to be substituted; these will be used to replace
     # bash-like variables in some strings. This is needed to maintain some functionality while we
     # still have a mix of bash and python exscripts.
-    subvars = {
-            "time_lag": 0,
-              }
+    subvars = ensmem_info.get_fn_template_vars(apply_time_lag=False)
 
     # Set paths and file templates for input to and output from the MET/
     # METplus tool to be run as well as other file/directory parameters.
@@ -93,7 +98,7 @@ def point2grid(config_file,cdate,obs_dir,field_group,obtype,fcst_level):
     #Point2Grid does not honor "time lag" shifts, so remove from template
     fcst_fn_template=Path(
                      vxcfg["VX_FCST_INPUT_BASEDIR"],
-                     Template(vxcfg["FCST_FN_TEMPLATE"][0]).substitute(subvars)
+                     Template(ensmem_info.fcst_fn_template).substitute(subvars)
                      )
     output_dir=Path(exptdir, cdate, "metprd", metplus_tool_camel_case)
     # Make sure the MET/METplus output directory(ies) exists.
@@ -115,14 +120,6 @@ def point2grid(config_file,cdate,obs_dir,field_group,obtype,fcst_level):
 
     if not vx_leadhr_list:
         raise RuntimeError(f"Call to {slh_string}\nreturned an empty list.")
-
-    vx_mask_files=[]
-    if vxcfg["VX_MASK"]:
-        for mask in vxcfg["VX_MASK"]:
-            if os.path.isfile(maskfile:=f"{cfg['user']['METPLUS_CONF']}/{mask}.poly"):
-                vx_mask_files.append(maskfile)
-            else:
-                vx_mask_files.append(f"{os.environ['MET_INSTALL_DIR']}/share/met/poly/{mask}.poly")
 
     # Set the names of the template METplus configuration file, the resulting rendered conf file,
     # and the METplus log file
@@ -155,11 +152,11 @@ def point2grid(config_file,cdate,obs_dir,field_group,obtype,fcst_level):
                'input_level_fcst': fcst_level,
                }
 
-    numprocs=vxcfg['VX_TASKS']
+    numprocs=int(cfg['point2grid']['NPROCS'])
     conf_files = render_metplus_confs(cfg,settings,metplus_config_tmpl_fn,vx_leadhr_list,numprocs)
     lgr.debug(f"{conf_files=}")
 
-    lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} tasks")
+    lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} processes")
     args = []
     for config_fn in conf_files:
         args.append( (os.path.join(cfg['user']['METPLUS_CONF'], "common.conf"),config_fn) )

@@ -17,14 +17,13 @@ default_task_verify_det: &default_task_verify_det
         value: '&LOGDIR;'
     MET_INSTALL_DIR: '&MET_INSTALL_DIR;'
     METPLUS_ROOT: '&METPLUS_ROOT;'
-    nprocs: '{{ verification_resources.execution.nodes * verification_resources.execution.tasks_per_node }}'
   join:
     cyclestr:
       value: '&LOGDIR;/{{ jobname }}_@Y@m@d@H&LOGEXT;'
   memory: '{{ "2G" if user.MACHINE not in ["NOAACLOUD"] }}'
   native: '{{ platform.SCHED_NATIVE_CMD }}'
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
-  nodes: '{{ verification_resources.execution.nodes }}:ppn={{ verification_resources.execution.tasks_per_node }}'
+  nodes: '{{ verification_resources.execution.nodes }}:ppn=1'
   queue: '&QUEUE_DEFAULT;'
 
 metatask_GridStat_APCP_all_accums_all_mems:
@@ -32,7 +31,7 @@ metatask_GridStat_APCP_all_accums_all_mems:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
   metatask_GridStat_APCP#ACCUM_HH#h_all_mems:
     var:
-      mem: '{% for m in range(0, ensemble.NUM_ENS_MEMBERS) %}{{ "%03d "%m }}{%- endfor -%}'
+      mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
     task_run_MET_GridStat_vx_APCP#ACCUM_HH#h_mem#mem#:
       <<: *default_task_verify_det
       attrs:
@@ -48,7 +47,7 @@ metatask_GridStat_APCP_all_accums_all_mems:
         OBTYPE: 'CCPA'
         ENSMEM_INDX: "#mem#"
       memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.execution.tasks_per_node }}'
+      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
       walltime: "{{ gridstat.execution.walltime }}"
       dependency:
         and:
@@ -64,7 +63,7 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
   metatask_GridStat_ASNOW#ACCUM_HH#h_all_mems:
     var:
-      mem: '{% for m in range(0, ensemble.NUM_ENS_MEMBERS) %}{{ "%03d "%m }}{%- endfor -%}'
+      mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
     task_run_MET_GridStat_vx_ASNOW#ACCUM_HH#h_mem#mem#:
       <<: *default_task_verify_det
       attrs:
@@ -80,7 +79,7 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
         OBTYPE: 'NOHRSC'
         ENSMEM_INDX: "#mem#"
       memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.execution.tasks_per_node }}'
+      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
       walltime: "{{ gridstat.execution.walltime }}"
       dependency:
         and:
@@ -93,7 +92,7 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
 
 metatask_GridStat_REFC_RETOP_all_mems:
   var:
-    mem: '{% for m in range(0, ensemble.NUM_ENS_MEMBERS) %}{{ "%03d "%m }}{%- endfor -%}'
+    mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
   metatask_GridStat_REFC_RETOP_mem#mem#:
     var:
       FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["REFC", "RETOP"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
@@ -111,7 +110,7 @@ metatask_GridStat_REFC_RETOP_all_mems:
         OBTYPE: 'MRMS'
         ENSMEM_INDX: "#mem#"
       memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.execution.tasks_per_node }}'
+      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
       walltime: "{{ gridstat.execution.walltime }}"
       dependency:
         and:
@@ -120,10 +119,10 @@ metatask_GridStat_REFC_RETOP_all_mems:
           sh_mrms_available:
             attrs:
               shell: /bin/bash
-            command: find {{ workflow.WFLOW_FLAG_FILES_DIR }} -name "get_obs_mrms_*_complete.txt" -exec basename {} \; 2>/dev/null |
-              grep -oE '[0-9]{8}' |
-              awk -F/ -v s={{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL[0] }} -v e={{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL[-1] }} '($NF >= s && $NF <= e)' |
-              test $(wc -l) -ge {{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL|length }}
+            command: '&USHdir;/check_flag_file_presence.sh
+              "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+              "get_obs_mrms_*_complete.txt"
+              {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
           datadep_post_files_exist:
             attrs:
               age: 00:00:00:30
@@ -134,12 +133,12 @@ metatask_GridStat_REFC_RETOP_all_mems:
 metatask_PointStat:
   var:
     FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA", "AOD", "PM25", "PM10"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
-    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %}NDAS {% elif var =="AOD" %}AERONET {% elif var =="PM25" or var =="PM10" %}AIRNOW {% endif %}{% endfor %}'
-    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %}&NDAS_OBS_DIR; {% elif var =="AOD" %}&AERONET_OBS_DIR; {% elif var =="PM25" or var =="PM10" %}&AIRNOW_OBS_DIR; {% endif %}{% endfor %}'
-    METAOB_AVAIL_HRS: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %} {{ verification.NDAS_OBS_AVAIL_INTVL_HRS }} {% elif var =="AOD" %}{{ verification.AERONET_OBS_AVAIL_INTVL_HRS }} {% elif var =="PM25" or var =="PM10" %}{{ verification.AIRNOW_OBS_AVAIL_INTVL_HRS }} {% endif %}{% endfor %}'
+    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %}{{ verification.VX_OBTYPE_SFC_UPA }} {% elif var =="AOD" %}AERONET {% elif var =="PM25" or var =="PM10" %}AIRNOW {% endif %}{% endfor %}'
+    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %}&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR; {% elif var =="AOD" %}&AERONET_OBS_DIR; {% elif var =="PM25" or var =="PM10" %}&AIRNOW_OBS_DIR; {% endif %}{% endfor %}'
+    METAOB_AVAIL_HRS: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %} {{ verification[verification.VX_OBTYPE_SFC_UPA ~ "_OBS_AVAIL_INTVL_HRS"] }} {% elif var =="AOD" %}{{ verification.AERONET_OBS_AVAIL_INTVL_HRS }} {% elif var =="PM25" or var =="PM10" %}{{ verification.AIRNOW_OBS_AVAIL_INTVL_HRS }} {% endif %}{% endfor %}'
   metatask_PointStat_#FIELD_GROUP#_all_mems:
     var:
-      mem: '{% for m in range(0, ensemble.NUM_ENS_MEMBERS) %}{{ "%03d "%m }}{%- endfor -%}'
+      mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
     task_run_MET_PointStat_vx_#FIELD_GROUP#_mem#mem#:
       <<: *default_task_verify_det
       attrs:
@@ -154,7 +153,7 @@ metatask_PointStat:
         OBTYPE: '#METAOBTYPE#'
         ENSMEM_INDX: "#mem#"
       memory: '{{  pointstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat.execution.tasks_per_node }}'
+      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat.NPROCS }}'
       walltime: "{{ pointstat.execution.walltime }}"
       dependency:
         and:
@@ -163,10 +162,10 @@ metatask_PointStat:
           sh_pb2nc_complete:
             attrs:
               shell: /bin/bash
-            command: find {{ workflow.WFLOW_FLAG_FILES_DIR }} -name "#METAOBTYPE#_nc_obs_*_ready.txt" -exec basename {} \; 2>/dev/null |
-              grep -oE '[0-9]{8}' |
-              awk -F/ -v s={{ workflow.OBS_DAYS_ALL_CYCLES_INST[0] }} -v e={{ workflow.OBS_DAYS_ALL_CYCLES_INST[-1] }} '($NF >= s && $NF <= e)' |
-              test $(wc -l) -ge {{ workflow.OBS_DAYS_ALL_CYCLES_INST|length }}
+            command: '&USHdir;/check_flag_file_presence.sh
+              "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+              "#METAOBTYPE#_nc_obs_*_ready.txt"
+              {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
           datadep_post_files_exist:
             attrs:
               age: 00:00:00:30

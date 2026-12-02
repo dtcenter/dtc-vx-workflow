@@ -163,59 +163,32 @@ platform:
   METPLUS_ROOT: ''
   #
   #-----------------------------------------------------------------------
-  # Test directories used in run_WE2E script
+  # Settings used only by the WE2E tests (set in the machine files)
   #-----------------------------------------------------------------------
-  # TEST_EXTRN_MDL_SOURCE_BASEDIR: 
-  # This parameter allows testing of user-staged files in a known location 
-  # on a given platform. This path contains a limited dataset and likely 
-  # will not be useful for most user experiments. 
-  # 
-  # TEST_ALT_EXTRN_MDL_SYSBASEDIR_ICS: 
-  # This parameter is used to test the mechanism that allows users to 
-  # point to a data stream on disk. It sets up a sandbox location that 
-  # mimics the stream in a more controlled way and tests the ability 
-  # to access ICS. 
-  # 
-  # TEST_ALT_EXTRN_MDL_SYSBASEDIR_LBCS: 
-  # This parameter is used to test the mechanism that allows users to 
-  # point to a data stream on disk. It sets up a sandbox location that 
-  # mimics the stream in a more controlled way and tests the ability 
-  # to access LBCS.
-  # 
   # TEST_*_OBS_DIR:
-  # These parameters are used by the WE2E testing script to test the mechanism
-  # that allows user to point to data streams on disk for observation data 
-  # for verification tasks. They test the ability for users to manually set 
-  # these observation directories.
-  # 
+  # Directories containing staged obs of each type for the WE2E tests.  For
+  # each obs type, if a WE2E test config does not set the obs directory
+  # (verification.<obs type>_OBS_DIR, e.g. CCPA_OBS_DIR), the WE2E test
+  # script (tests/WE2E/run_we2e_tests.py) sets it to the value of the
+  # corresponding TEST_*_OBS_DIR in the machine file (if set there), so
+  # that the test uses the staged obs.
+  #
   # STAGED_DATA:
-  # The base path to staged test data for WE2E testing.
+  # The base path to the staged forecast output for the WE2E tests.  The
+  # WE2E test configs refer to it in VX_FCST_INPUT_BASEDIR.  (The TC test
+  # also reads its best-track data from there, since BEST_TRACK_DIR
+  # defaults to VX_FCST_INPUT_BASEDIR.)
   #
   #-----------------------------------------------------------------------
   #
-  TEST_EXTRN_MDL_SOURCE_BASEDIR: ""
-  TEST_ALT_EXTRN_MDL_SYSBASEDIR_ICS: ""
-  TEST_ALT_EXTRN_MDL_SYSBASEDIR_LBCS: ""
   TEST_CCPA_OBS_DIR: ""
   TEST_MRMS_OBS_DIR: ""
   TEST_NDAS_OBS_DIR: ""
+  TEST_GDAS_OBS_DIR: ""
   TEST_NOHRSC_OBS_DIR: ""
   TEST_AERONET_OBS_DIR: ""
   TEST_AIRNOW_OBS_DIR: ""
   STAGED_DATA: ""
-  #
-  #-----------------------------------------------------------------------
-  #
-  # EXTRN_MDL_DATA_STORES:
-  # A space-separated list of data stores where the scripts should look for
-  # external model data. The list is in priority order. If disk information
-  # is provided via USE_USER_STAGED_EXTRN_FILES or a known location on the
-  # platform, the disk location will be highest priority. Options are disk,
-  # hpss, aws, and nomads.
-  #
-  #-----------------------------------------------------------------------
-  #
-  EXTRN_MDL_DATA_STORES: ""
   #
   # BEST_TRACK_DIR:
   # Staged location on disk for TC "best track" data
@@ -480,20 +453,43 @@ ensemble:
   #
   #-----------------------------------------------------------------------
   #
-  # Set parameters associated with running ensembles.  Definitions:
+  # Set parameters associated with the forecast members to verify.  A
+  # deterministic forecast is treated as an ensemble with a single member,
+  # so NUM_ENS_MEMBERS, ENSMEM_INDX_MIN, and ENS_TIME_LAG_HRS apply to it as
+  # well, and its member name (e.g. mem000) is used in its task names.
+  # Definitions:
   #
   # DO_ENSEMBLE:
-  # Flag that determines whether to run a set of ensemble forecasts (for
-  # each set of specified cycles).  If this is set to true, NUM_ENS_MEMBERS
-  # forecasts are run for each cycle, each with a different set of stochastic
-  # seed values.  When false, a single forecast is run for each cycle.
+  # Flag that determines whether the forecast to verify is an ensemble.  If
+  # true, NUM_ENS_MEMBERS must be greater than 1, and the ensemble
+  # verification tasks (in parm/wflow/verify_ens.yaml) may be included in
+  # the workflow.  If false, the forecast is deterministic (a single
+  # member), NUM_ENS_MEMBERS must be 1, and the ensemble verification tasks
+  # may not be included.
   #
   # NUM_ENS_MEMBERS:
-  # The number of ensemble members to run if DO_ENSEMBLE is set to true.
-  # This variable also controls the naming of the ensemble member directories.
-  # For example, if this is set to 8, the member directories will be named 
-  # mem1, mem2, ..., mem8. Not used if DO_ENSEMBLE is set to false.
-  # 
+  # The number of forecast members to verify.  Must be 1 if DO_ENSEMBLE is
+  # set to false and greater than 1 if DO_ENSEMBLE is set to true.
+  #
+  # ENSMEM_INDX_MIN:
+  # The index of the first forecast member.  The members are numbered
+  # consecutively starting from this index, and these numbers are used in
+  # the member names (e.g. mem000, mem001, ...) that appear in task names,
+  # flag files, and verification output.  Set this to match the numbering
+  # of the forecast's ensemble members, e.g. 1 for an ensemble whose member
+  # directories are mem001, mem002, ....  This makes the member names and
+  # indices in the workflow match those of the forecast, which allows a
+  # single FCST_FN_TEMPLATE to be used for all members (see the description
+  # of FCST_FN_TEMPLATE).  For a deterministic forecast, this is the index
+  # of its single member; e.g. to verify member mem007 of an ensemble on its
+  # own, set DO_ENSEMBLE to false, NUM_ENS_MEMBERS to 1, and ENSMEM_INDX_MIN
+  # to 7.
+  #
+  # ENSMEM_INDX_MAX:
+  # The index of the last ensemble member.  This is calculated from
+  # ENSMEM_INDX_MIN and NUM_ENS_MEMBERS, so it does not need to be set; if
+  # it is set, it must equal ENSMEM_INDX_MIN + NUM_ENS_MEMBERS - 1.
+  #
   # NUM_ENS_BINS:
   # The number of ensemble members used to define probability bins for ensemble
   # probability (ensprob) verification. Passed to MET as the "==N" threshold, which
@@ -502,14 +498,23 @@ ensemble:
   # to NUM_ENS_MEMBERS + 1.
   #
   # ENS_TIME_LAG_HRS:
-  # Time lag (in hours) to use for each ensemble member. For a deterministic
-  # forecast, this is a one-element array. Default values of array elements
-  # are zero.
+  # List of time lags (in hours), one per forecast member, in order from
+  # member ENSMEM_INDX_MIN to member ENSMEM_INDX_MAX (i.e. the list must have
+  # exactly NUM_ENS_MEMBERS entries).  A member's time lag is the amount by
+  # which its initialization time precedes the cycle time, i.e. for a
+  # time-lagged member, the cycle time is not its initialization time (see
+  # FCST_FN_TEMPLATE for how to account for this in the file name
+  # template).  The time lag is applied for deterministic forecasts as well
+  # (as a one-entry list), except in the MODE, Point2Grid, RegridDataPlane,
+  # and TCRMW tasks, which always use a time lag of zero.  The default is a
+  # lag of zero for every member.
   #
   #-----------------------------------------------------------------------
   #
   DO_ENSEMBLE: false
   NUM_ENS_MEMBERS: 1
+  ENSMEM_INDX_MIN: 0
+  ENSMEM_INDX_MAX: !int '{{ ensemble.ENSMEM_INDX_MIN + ensemble.NUM_ENS_MEMBERS - 1 }}'
   NUM_ENS_BINS: !int '{{ ensemble.NUM_ENS_MEMBERS + 1 }}'
   ENS_TIME_LAG_HRS: !list '[ {% for m in range([1,ensemble.NUM_ENS_MEMBERS]|max) %} 0, {% endfor %} ]'
 
@@ -717,8 +722,6 @@ tropical:
 
 verification_resources:
   execution:
-    nodes: 1
-    tasks_per_node: 1
     get_obs:
       aeronet:
         walltime: 02:00:00
@@ -732,6 +735,8 @@ verification_resources:
         walltime: 02:00:00
       ndas:
         walltime: 02:00:00
+      gdas:
+        walltime: 01:00:00
     ascii2nc:
       walltime: 00:30:00
     pcpcombine:
@@ -761,6 +766,33 @@ verification:
   # include the verification tasks for ASNOW in the workflow. 
   #
   VX_FIELD_GROUPS: [ "APCP", "REFC", "RETOP", "SFC", "UPA" ]
+  #
+  # VX_OBTYPE_SFC_UPA:
+  # The type of observations to use for verifying the surface (SFC) and
+  # upper-air (UPA) field groups.  Valid values are:
+  #
+  #   * "NDAS": NAM Data Assimilation System prepbufr obs (regional, North
+  #     America).
+  #   * "GDAS": Global Data Assimilation System prepbufr obs (global).
+  #
+  # Only the obs of the type selected here are retrieved and processed, and
+  # only they are used in the SFC and UPA verification tasks.  The interval
+  # at which each obs type is available is set by NDAS_OBS_AVAIL_INTVL_HRS
+  # and GDAS_OBS_AVAIL_INTVL_HRS, respectively.
+  #
+  VX_OBTYPE_SFC_UPA: "NDAS"
+  #
+  # VX_GDAS_SFC_INCLUDE_SFCSHP:
+  # Whether to verify the surface (SFC) field group against marine surface
+  # (SFCSHP: ship, buoy, and other marine platform) observations as well as
+  # land surface (ADPSFC) observations.  This applies only if
+  # VX_OBTYPE_SFC_UPA is "GDAS" (the GDAS PB2NC task keeps all message
+  # types, including SFCSHP); with NDAS obs, only ADPSFC obs are used.  If
+  # true, MET computes the statistics separately for each of the two
+  # message types, and the output file names contain "ADPSFC-SFCSHP"
+  # instead of "ADPSFC".
+  #
+  VX_GDAS_SFC_INCLUDE_SFCSHP: true
   #
   # VX_FIELDS_EXCLUDE:
   # A list of forecast field names (fcst_name) to exclude from ALL verification
@@ -826,6 +858,7 @@ verification:
   #   * NOHRSC (National Operational Hydrologic Remote Sensing Center)
   #   * MRMS (Multi-Radar Multi-Sensor)
   #   * NDAS (NAM Data Assimilation System)
+  #   * GDAS (Global Data Assimilation System)
   #   * AERONET (Aerosol Robotic Network)
   #   * AIRNOW (AirNow air quality reports)
   #   * GOESAOD (GOES satellite Aerosol Optical Depth)
@@ -847,6 +880,7 @@ verification:
   NOHRSC_OBS_AVAIL_INTVL_HRS: 6
   MRMS_OBS_AVAIL_INTVL_HRS: 1
   NDAS_OBS_AVAIL_INTVL_HRS: 1
+  GDAS_OBS_AVAIL_INTVL_HRS: 6
   AERONET_OBS_AVAIL_INTVL_HRS: 1
   AIRNOW_OBS_AVAIL_INTVL_HRS: 1
   GOESAOD_OBS_AVAIL_INTVL_HRS: 1
@@ -873,12 +907,13 @@ verification:
   NOHRSC_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/nohrsc"
   MRMS_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/mrms"
   NDAS_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/ndas"
+  GDAS_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/gdas"
   AERONET_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/aeronet"
   AIRNOW_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/airnow"
   GOESAOD_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/goesaod"
   GOESADP_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/goesadp"
   #
-  # OBS_[CCPA|NOHRSC|MRMS|NDAS]_FN_TEMPLATES:
+  # OBS_[CCPA|NOHRSC|MRMS|NDAS|GDAS]_FN_TEMPLATES:
   # File name templates for various obs types.  These are meant to be used
   # in METplus configuration files and thus contain METplus time formatting
   # strings.  Each of these variables is a python list containing pairs of
@@ -905,7 +940,7 @@ verification:
   # * The file name templates are relative to the base directories given in
   #   the variables
   #
-  #       [CCPA|NOHRSC|MRMS|NDAS]_OBS_DIR
+  #       [CCPA|NOHRSC|MRMS|NDAS|GDAS]_OBS_DIR
   #
   #   defined above.  Thus, the template for the full path to the obs files
   #   is given, e.g. for CCPA obs, by
@@ -917,8 +952,8 @@ verification:
   # * The file name templates may represent file names only, or they may
   #   include leading relative directories.
   #
-  # * The default values of these variables for the CCPA, NOHRSC, and NDAS
-  #   obs types contain only one pair of values (because these obs types
+  # * The default values of these variables for the CCPA, NOHRSC, NDAS, and
+  #   GDAS obs types contain only one pair of values (because these obs types
   #   contain only one set of files that we use in the verification) while
   #   the default value for the MRMS obs type contains two pairs of values,
   #   one for the set of files that contains composite reflectivity data
@@ -942,7 +977,7 @@ verification:
   #   obs type is needed at at least some hours.  That "get_obs" task first
   #   checks whether all the necessary obs files for that day already exist
   #   at the locations specified by the full path template(s) (which are
-  #   obtained by combining the base directories [CCPA|NOHRSC|MRMS|NDAS]_OBS_DIR
+  #   obtained by combining the base directories [CCPA|NOHRSC|MRMS|NDAS|GDAS]_OBS_DIR
   #   with the file name template(s)).  If for a given day one or more of
   #   these obs files do not exist on disk, the "get_obs" task will retrieve
   #   "raw" versions of these files from a data store (e.g. NOAA's HPSS)
@@ -974,6 +1009,7 @@ verification:
   OBS_MRMS_FN_TEMPLATES: [ 'REFC', '{valid?fmt=%Y%m%d}/MergedReflectivityQCComposite_00.50_{valid?fmt=%Y%m%d}-{valid?fmt=%H%M%S}.grib2',
                            'RETOP', '{valid?fmt=%Y%m%d}/EchoTop_18_00.50_{valid?fmt=%Y%m%d}-{valid?fmt=%H%M%S}.grib2' ]
   OBS_NDAS_FN_TEMPLATES: [ 'SFCandUPA', 'prepbufr.ndas.{valid?fmt=%Y%m%d%H}' ]
+  OBS_GDAS_FN_TEMPLATES: [ 'SFCandUPA', 'prepbufr.gdas.{valid?fmt=%Y%m%d%H}' ]
   OBS_AERONET_FN_TEMPLATES: [ 'AOD', '{valid?fmt=%Y%m%d}/{valid?fmt=%Y%m%d}.lev15' ]
   # NOTE: for files retrieved from AWS (see OBS_DATA_STORE variable), the
   # default value for OBS_AIRNOW_FN_TEMPLATES should be replaced with
@@ -1046,6 +1082,7 @@ verification:
   OBS_DATA_STORE_NOHRSC: hpss
   OBS_DATA_STORE_MRMS: hpss
   OBS_DATA_STORE_NDAS: hpss
+  OBS_DATA_STORE_GDAS: hpss
   OBS_DATA_STORE_AERONET: hpss
   OBS_DATA_STORE_AIRNOW: hpss
   OBS_DATA_STORE_GOESAOD: aws
@@ -1059,6 +1096,12 @@ verification:
   # (instead of NDAS's native prepbufr format).
   #
   OBS_NDAS_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT: '{{ verification.OBS_NDAS_FN_TEMPLATES[1] }}.nc'
+  #
+  # OBS_GDAS_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT:
+  # Same as OBS_NDAS_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT but for GDAS
+  # observations.
+  #
+  OBS_GDAS_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT: '{{ verification.OBS_GDAS_FN_TEMPLATES[1] }}.nc'
   #
   # NUM_MISSING_OBS_FILES_MAX:
   # For verification tasks that need observational data, this specifies
@@ -1095,14 +1138,58 @@ verification:
   #
   # FCST_FN_TEMPLATE:
   # METplus template for the names of the forecast files to use as inputs
-  # to the verification tasks. This can be a string for deterministic runs
-  # or ensembles with a uniform naming template; otherwise, this should be
-  # a list of strings with length equal to the number of ensemble members
+  # to the verification tasks.  This can be a single string, which is then
+  # used for all forecast members, or a list of strings with one entry per
+  # member, in order from member ENSMEM_INDX_MIN to member ENSMEM_INDX_MAX
+  # (i.e. with NUM_ENS_MEMBERS entries).  In either case, the template may
+  # contain the following variables, which are replaced by the corresponding
+  # values for each member:
   #
-  # If your directory structure includes METplus wildcards that must be
-  # substituted at runtime (e.g. {init?fmt=%H?shift=-${time_lag}}, those
-  # subdirectories should be included here rather than under VX_FCST_INPUT_BASEDIR
-  # 
+  #   ${ensmem_name}: the member's name (e.g. mem002)
+  #   ${ensmem_indx}: the member's index, zero-padded to
+  #                   VX_NDIGITS_ENSMEM_NAMES digits (e.g. 002)
+  #   ${time_lag}:    the member's time lag (from ENS_TIME_LAG_HRS), in
+  #                   seconds
+  #
+  # For example, if the files of member 2 are named
+  #
+  #   mem002/fcst.m002.f006.grib2
+  #
+  # the single template
+  #
+  #   '${ensmem_name}/fcst.m${ensmem_indx}.f{lead?fmt=%HHH}.grib2'
+  #
+  # can be used for all members (with ENSMEM_INDX_MIN set to match the
+  # forecast's numbering).
+  #
+  # For a time-lagged member (see ENS_TIME_LAG_HRS), the cycle time is not
+  # the member's initialization time: the member was initialized earlier,
+  # by its time lag.  When looking for the member's files, METplus fills in
+  # {init} with the cycle time and {lead} with the cycle's lead time, so the
+  # template must shift both by ${time_lag} (in seconds):
+  #
+  # - shift=-${time_lag} in {init} moves the initialization time back to
+  #   the member's actual initialization time;
+  # - shift=${time_lag} in {lead} lengthens the lead time by the lag, which
+  #   restores the valid time to the intended one (the cycle time plus the
+  #   cycle's lead time).
+  #
+  # For example, with the template
+  #
+  #   'fcst.t{init?fmt=%H?shift=-${time_lag}}z.f{lead?fmt=%HHH?shift=${time_lag}}.grib2'
+  #
+  # for a member with a 12-hour lag, at cycle 12Z and lead hour 6 (valid at
+  # 18Z), the member was initialized at 00Z, and its forecast valid at 18Z
+  # has lead hour 18, so the file read is fcst.t00z.f018.grib2.  If the
+  # initialization time also appears in a directory name, it must be
+  # shifted there as well.
+  #
+  # If the names of the subdirectories containing the forecast files depend
+  # on the forecast time or the member, i.e. contain METplus time fields
+  # (e.g. {init?fmt=%Y%m%d%H?shift=-${time_lag}}) or ${...} variables (e.g.
+  # ${ensmem_name}), include those subdirectories here rather than in
+  # VX_FCST_INPUT_BASEDIR.
+  #
   FCST_FN_TEMPLATE: 'srw.t{init?fmt=%H?shift=-${time_lag}}z.prslev.f{lead?fmt=%HHH?shift=${time_lag}}.{{ verification.VX_FCST_MODEL_NAME }}.grib2'
   #
   # FCST_FN_TEMPLATE_PCPCOMBINE_OUTPUT:
@@ -1113,12 +1200,43 @@ verification:
   #
   FCST_FN_TEMPLATE_PCPCOMBINE_OUTPUT: 'srw.t{init?fmt=%H}z.prslev.{{ verification.VX_FCST_MODEL_NAME }}.${FIELD_GROUP}${ACCUM_HH}h.{valid?fmt=%Y%m%d%H?shift=-${ACCUM_HH}H}_to_{valid?fmt=%Y%m%d%H}.nc'
   #
+  # VX_CLIMO_MEAN_INPUT_DIR, VX_CLIMO_MEAN_INPUT_TEMPLATE:
+  # Directory and METplus file name template of the files containing the
+  # mean of the climatology to use in the GridStat and PointStat
+  # verification tasks, e.g. for anomaly statistics.  The template is
+  # relative to the directory and may include subdirectories, which may
+  # contain METplus time templates (e.g. '{valid?fmt=%m}/...'); any
+  # time-dependent subdirectories should be included in the template
+  # rather than in the directory.  For example, for the NCEP 1x1-degree
+  # daily climatology, these may be set to '/path/to/climo' and
+  # 'cmean_1d.1979{valid?fmt=%m%d}'.  If these are left empty (the default),
+  # no climatology is used.
+  #
+  # VX_CLIMO_STDEV_INPUT_DIR, VX_CLIMO_STDEV_INPUT_TEMPLATE:
+  # Same as VX_CLIMO_MEAN_INPUT_DIR and VX_CLIMO_MEAN_INPUT_TEMPLATE but for
+  # the standard deviation of the climatology (e.g. '/path/to/climo' and
+  # 'cstdv_1d.1979{valid?fmt=%m%d}' for the NCEP 1x1-degree climatology).
+  #
+  # The climatology files are assumed to contain the verified fields with
+  # the same names and levels as in the forecast files.  If
+  # VX_CLIMO_MEAN_INPUT_DIR is set, the PointStat tasks also write SAL1L2
+  # lines (partial sums of anomalies from the climatological mean) to their
+  # output.
+  #
+  VX_CLIMO_MEAN_INPUT_DIR: ''
+  VX_CLIMO_MEAN_INPUT_TEMPLATE: ''
+  VX_CLIMO_STDEV_INPUT_DIR: ''
+  VX_CLIMO_STDEV_INPUT_TEMPLATE: ''
+  #
   # VX_NDIGITS_ENSMEM_NAMES:
   # Number of digits to assume/use in the forecast ensemble member identifier
   # string used in directory and file names and other instances in which the
   # ensemble member needs to be identified.  For example, if this is set to
   # 3, the identifier for ensemble member 4 will be "mem004", while if it's
-  # set to 2, the identifier will be "mem04".
+  # set to 2, the identifier will be "mem04".  The same number of digits is
+  # used for ${ensmem_indx} in FCST_FN_TEMPLATE (e.g. "004" or "04").  Set
+  # this to match the number of digits in the member numbers used by the
+  # forecast (e.g. in its directory or file names).
   #
   VX_NDIGITS_ENSMEM_NAMES: 3
   #
@@ -1130,68 +1248,127 @@ verification:
   #
   NUM_MISSING_FCST_FILES_MAX: 0
 
-  # Name(s) of the sub-grid(s) of the forecast domain to verify on. Valid grids are found in the MET users
-  # guide (https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/appendixB.html#grids)
-  # or under parm/metplus/GRIDNAME.poly
-  VX_MASK: []
+  # VX_MASKS:
+  # Names of the verification masks, i.e. the regions to verify over.  The
+  # workflow does not check that each region overlaps the forecast domain.
+  # For each name, the workflow uses the file <name>.poly or <name>.nc in
+  # the first of the following directories that contains one:
+  #
+  # - VX_MASK_DIR (if set)
+  # - parm/metplus/vx_masks, which contains the masks that come with the
+  #   workflow
+  # - share/met/poly in the MET installation (MET_INSTALL_DIR), which
+  #   contains the masks that come with MET; see
+  #   https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/appendixB.html#grids
+  #
+  # A .poly file lists the latitudes and longitudes of the vertices of a
+  # polygon, and a .nc file contains a gridded mask, e.g. one made by MET's
+  # gen_vx_mask tool.  A directory may not contain both files for a mask.
+  #
+  VX_MASKS: []
 
-  # Number of verification tasks to run in parallel; this works for METplus tools that work on
-  # sequential forecast hours, and so can be run simultaneously.
-  VX_TASKS: 1
+  # VX_MASK_DIR:
+  # Directory containing the user's own verification mask files (see
+  # VX_MASKS).  A file in this directory takes precedence over one of the
+  # same name in parm/metplus/vx_masks or the MET installation.  If empty,
+  # it is not searched.  It must be an absolute path.  To specify a
+  # directory in the clone of the workflow, use the top-level directory of
+  # the clone, i.e. user.HOMEdir, in the value of VX_MASK_DIR, e.g.
+  # '{{ user.HOMEdir }}/my_masks'.
+  #
+  VX_MASK_DIR: ''
+
+  # Number of processes to run in parallel within each job that runs a METplus
+  # tool on a set of hours (forecast hours, or observation valid hours for
+  # PB2NC); the hours are divided among the processes.  Here, a "job" is a
+  # single run of a Rocoto task for a given cycle (i.e. a single batch job
+  # submitted by the workflow manager, Rocoto, to the job scheduler, e.g.
+  # Slurm).  The value of VX_NPROCS is the default value used for the NPROCS
+  # setting of each tool-specific section (e.g. gridstat.NPROCS), which can be
+  # set separately for each tool.  A tool's NPROCS also determines the number
+  # of cores requested for its jobs (one per process) and, by default, their
+  # memory (execution.memory).
+  VX_NPROCS: 1
 
 pb2nc:
   # Runtime settings for PB2NC jobs
   execution:
-    # Number of PB2NC tasks; should typically be equal to the number of instances to run in parallel. Currently no support for multi-node jobs
-    tasks_per_node: '{{ gridstat.TASKS }}'
     # Wallclock time to allocate to submitted PB2NC jobs
     walltime: 00:30:00
     # Memory to allocate to PB2NC jobs
-    memory: '{{ 2 * gridstat.TASKS }}G'
+    memory: '{{ 2 * pb2nc.NPROCS }}G'
     # Number of times to submit a given task; in the case where tries > 1, the task will be retried on failure
     tries: 1
-  # Number of PB2NC instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each PB2NC job; each process runs
+  # PB2NC (through METplus) on its share of the observation (valid) hours (see
+  # VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
 
 gridstat:
   # Runtime settings for deterministic GRIDSTAT jobs
   execution:
-    tasks_per_node: '{{ gridstat.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * gridstat.TASKS }}G'
+    memory: '{{ 2 * gridstat.NPROCS }}G'
     tries: 1
-  # Number of GRIDSTAT instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each GridStat job; each process
+  # runs GridStat (through METplus) on its share of the forecast hours (see
+  # VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
+  # Field overrides for this tool, merged onto the top-level fields: section
+  # by fcst_name (and fcst_levels, if given): an entry for a field already
+  # there overrides only the keys it lists, an entry for a new field adds it,
+  # and omit: true removes the field (see merge_field_configs() in
+  # ush/python_utils/metplus_conf_utils.py).  Empty by default, so the
+  # top-level fields: are used unchanged.
+  fields: {}
 
 pointstat:
   # Runtime settings for deterministic POINTSTAT jobs
   execution:
-    tasks_per_node: '{{ pointstat.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * pointstat.TASKS }}G'
+    memory: '{{ 2 * pointstat.NPROCS }}G'
     tries: 1
-  # Number of POINTSTAT instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each PointStat job; each process
+  # runs PointStat (through METplus) on its share of the forecast hours (see
+  # VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
+  # Field overrides for this tool, merged onto the top-level fields: section
+  # by fcst_name (and fcst_levels, if given): an entry for a field already
+  # there overrides only the keys it lists, an entry for a new field adds it,
+  # and omit: true removes the field (see merge_field_configs() in
+  # ush/python_utils/metplus_conf_utils.py).  Empty by default, so the
+  # top-level fields: are used unchanged.
+  fields: {}
 
 gridstat_ensmean:
   # Runtime settings for ensemble mean GRIDSTAT jobs
   execution:
-    tasks_per_node: '{{ gridstat_ensmean.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * gridstat_ensmean.TASKS }}G'
+    memory: '{{ 2 * gridstat_ensmean.NPROCS }}G'
     tries: 1
-  # Number of instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each ensemble-mean GridStat job;
+  # each process runs GridStat (through METplus) on its share of the forecast
+  # hours (see VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
+  # Field overrides for this tool, merged onto the ensemble: fields: section
+  # (or, if that is empty, the top-level fields: section) by fcst_name (and
+  # fcst_levels, if given): an entry for a field already there overrides only
+  # the keys it lists, an entry for a new field adds it, and omit: true
+  # removes the field (see merge_field_configs() in
+  # ush/python_utils/metplus_conf_utils.py).  Empty by default, so the base
+  # fields are used unchanged.
+  fields: {}
 
 gridstat_ensprob:
   # Runtime settings for ensemble prob GRIDSTAT jobs
   execution:
-    tasks_per_node: '{{ gridstat_ensprob.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * gridstat_ensprob.TASKS }}G'
+    memory: '{{ 2 * gridstat_ensprob.NPROCS }}G'
     tries: 1
-  # Number of ensemble GRIDSTAT instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each ensemble-probability GridStat
+  # job; each process runs GridStat (through METplus) on its share of the
+  # forecast hours (see VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
   # Per-task field override: entries are merged onto the shared ensemble: fields: section by
   # fcst_name, so only the keys listed here are overridden. RETOP and REFC need different obs censoring
   # for ensprob; everything else is inherited from the shared ensemble: entry.
@@ -1206,12 +1383,13 @@ gridstat_ensprob:
 pointstat_ensmean:
   # Runtime settings for ensemble mean POINTSTAT jobs
   execution:
-    tasks_per_node: '{{ pointstat_ensmean.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * pointstat_ensmean.TASKS }}G'
+    memory: '{{ 2 * pointstat_ensmean.NPROCS }}G'
     tries: 1
-  # Number of instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each ensemble-mean PointStat job;
+  # each process runs PointStat (through METplus) on its share of the forecast
+  # hours (see VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
   fields:
     UPA:
       - fcst_name: CAPE
@@ -1236,18 +1414,26 @@ pointstat_ensmean:
 pointstat_ensprob:
   # Runtime settings for ensemble prob POINTSTAT jobs
   execution:
-    tasks_per_node: '{{ pointstat_ensprob.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * pointstat_ensprob.TASKS }}G'
+    memory: '{{ 2 * pointstat_ensprob.NPROCS }}G'
     tries: 1
-  # Number of instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each ensemble-probability
+  # PointStat job; each process runs PointStat (through METplus) on its share of
+  # the forecast hours (see VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
+  # Field overrides for this tool, merged onto the ensemble: fields: section
+  # (or, if that is empty, the top-level fields: section) by fcst_name (and
+  # fcst_levels, if given): an entry for a field already there overrides only
+  # the keys it lists, an entry for a new field adds it, and omit: true
+  # removes the field (see merge_field_configs() in
+  # ush/python_utils/metplus_conf_utils.py).  Empty by default, so the base
+  # fields are used unchanged.
+  fields: {}
 
 point2grid:
   execution:
-    tasks_per_node: '{{ point2grid.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * point2grid.TASKS }}G'
+    memory: '{{ 2 * point2grid.NPROCS }}G'
     tries: 1
   REGRID_METHOD: BILIN
   # Comma-separated string indicating which DQF (quality control) flags to keep for GOES observations. Described in GOES_ABI_products_PUG-L2+-vol5.pdf
@@ -1256,19 +1442,23 @@ point2grid:
   # 2: low quality
   # 3: no retrieval quality flag
   GOES_QC_FLAGS: '0,1'
-  # Number of POINT2GRID instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each Point2Grid job; each process
+  # runs Point2Grid (through METplus) on its share of the forecast hours for
+  # which the point obs need to be gridded onto the forecast grid (see
+  # VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
 
 genensprod:
   # Runtime settings for GenEnsProd jobs
   execution:
-    tasks_per_node: '{{ genensprod.TASKS }}'
     walltime: 02:00:00
-    memory: '{{ 2 * genensprod.TASKS }}G'
+    memory: '{{ 2 * genensprod.NPROCS }}G'
     threads: 4
     tries: 1
-  # Number of GenEnsProd instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each GenEnsProd job; each process
+  # runs GenEnsProd (through METplus) on its share of the forecast hours (see
+  # VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
   # Neighborhood settings for NEP and NMEP calculations
   NBRHD_PROB_WIDTH: 27
   NBRHD_PROB_SHAPE: CIRCLE
@@ -1287,13 +1477,16 @@ genensprod:
 ensemblestat:
   # Runtime settings for deterministic EnsembleStat jobs
   execution:
-    tasks_per_node: '{{ ensemblestat.TASKS }}'
     walltime: 01:00:00
-    memory: '{{ 2 * ensemblestat.TASKS }}G'
+    # Note that EnsembleStat may need more memory than this for large ensembles, especially for
+    # the REFC field group (e.g. 16G was needed for a 10-member HRRRCast ensemble).
+    memory: '{{ 2 * ensemblestat.NPROCS }}G'
     threads: 4
     tries: 1
-  # Number of EnsembleStat instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each EnsembleStat job; each
+  # process runs EnsembleStat (through METplus) on its share of the forecast
+  # hours (see VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
   fields:
     APCP:
       - fcst_name: APCP_01
@@ -1444,12 +1637,14 @@ vcast:
 regriddataplane:
   # Runtime settings for REGRIDDATAPLANE jobs
   execution:
-    tasks_per_node: '{{ regriddataplane.TASKS }}'
     walltime: 00:30:00
-    memory: '{{ 10 * (regriddataplane.TASKS | int) }}G'
+    memory: '{{ 10 * (regriddataplane.NPROCS | int) }}G'
     tries: 1
-  # Number of REGRIDDATAPLANE instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each RegridDataPlane job; each
+  # process runs RegridDataPlane (through METplus) on its share of the forecast
+  # hours for which the obs need to be interpolated onto the forecast grid (see
+  # VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
   
   # Regridding method. See https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/reformat_grid.html#optional-arguments-for-regrid-data-plane for valid options
   REGRID_METHOD: MAXGAUSS
@@ -1461,18 +1656,21 @@ regriddataplane:
 mode:
   # Runtime settings for MODE jobs
   execution:
-    # Number of MODE tasks; should typically be equal to the number of instances to run in parallel. Currently no support for multi-node jobs
-    tasks_per_node: '{{ mode.TASKS }}'
     # Wallclock time to allocate to submitted MODE job
     walltime: 01:00:00
     # Memory to allocate to MODE job
-    memory: '{{ 10 * mode.TASKS }}G'
+    memory: '{{ 10 * mode.NPROCS }}G'
     # Number of threads to assign to each task
     threads: 4
     # Number of times to submit a given task; in the case where tries > 1, the task will be retried on failure
     tries: 1
-  # Number of MODE instances to run in parallel
-  TASKS: !int '{{ verification.VX_TASKS }}'
+  # Number of processes to run in parallel in each MODE job; each process runs
+  # MODE (through METplus) on its share of the forecast hours (see VX_NPROCS).
+  NPROCS: !int '{{ verification.VX_NPROCS }}'
+  # Fields to verify with MODE.  If not empty, this section is used instead of
+  # the top-level fields: section (it replaces that section rather than being
+  # merged with it).  Empty by default, so the top-level fields: are used.
+  fields: {}
 
   # For more information on MODE variables see the MODE documentation:
   # https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/mode.html
@@ -1514,8 +1712,6 @@ mode:
 tcpairs:
   # Runtime settings for TCPAIRS jobs
   execution:
-    # Number of TCPAIRS instances to run in parallel. Currently no support for parallel jobs
-    tasks_per_node: 1
     # Wallclock time to allocate to submitted TCPAIRS job
     walltime: 00:10:00
     # Memory to allocate to TCPAIRS job
@@ -1538,8 +1734,6 @@ tcpairs:
 tcstat:
   # Runtime settings for TCSTAT jobs
   execution:
-    # Number of TCSTAT instances to run in parallel. Currently no support for parallel jobs
-    tasks_per_node: 1
     # Wallclock time to allocate to submitted TCSTAT job
     walltime: 00:10:00
     # Memory to allocate to TCSTAT job
@@ -1558,8 +1752,6 @@ tcstat:
 tcrmw:
   # Runtime settings for TCRMW jobs
   execution:
-    # Number of TCRMW instances to run in parallel. Currently no support for parallel jobs
-    tasks_per_node: 1
     # Wallclock time to allocate to submitted TCRMW job
     walltime: 00:30:00
     # Memory to allocate to TCRMW job

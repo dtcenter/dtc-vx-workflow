@@ -22,6 +22,9 @@ from uwtools.api.template import render
 
 from python_utils import (
     check_for_preexist_dir_file,
+    check_vx_mask_settings,
+    find_duplicate_yaml_keys,
+    find_unknown_config_keys,
 )
 
 from set_cycle_and_obs_timeinfo import (
@@ -64,6 +67,21 @@ def load_config_for_setup(ushdir, default_config_path, user_config_path):
     logger.debug("Read in the following values from config defaults file:\n")
     logger.debug(default_config)
 
+    # PyYAML's loaders (including the one used by uwtools) silently keep only
+    # the last occurrence of a key that appears more than once in the same
+    # mapping, so check the user config for such keys before loading it.
+    if duplicates := find_duplicate_yaml_keys(user_config_path):
+        raise ValueError(
+            "\n".join(
+                [f"The user config file {user_config_path} contains the following duplicate keys:"]
+                + [f"  {dup}" for dup in duplicates]
+                + [
+                    "Only the last occurrence of each of these keys would be used, and the earlier",
+                    "ones (with any settings under them) would be ignored.  Remove or combine the",
+                    "duplicates.",
+                ]
+            )
+        )
     user_config = get_yaml_config(user_config_path)
     logger.debug(
         f"Read in the following values from YAML config file {user_config}:\n"
@@ -145,6 +163,24 @@ def check_bad_settings(cfg):
     if bad:=cfg.get("global"):
         msg+=f"Config file contains invalid key `global`:\n{bad}\n"
         msg+="The `global` section has been renamed to `ensemble`"
+    # VX_TASKS and the tools' TASKS settings have been renamed to VX_NPROCS and NPROCS.
+    if "VX_TASKS" in (cfg.get("verification") or {}):
+        msg+="verification:VX_TASKS has been renamed to verification:VX_NPROCS\n"
+    # VX_MASK has been renamed to VX_MASKS.
+    if "VX_MASK" in (cfg.get("verification") or {}):
+        msg+="verification:VX_MASK has been renamed to verification:VX_MASKS\n"
+    for section, sect_cfg in cfg.items():
+        if isinstance(sect_cfg, dict) and "TASKS" in sect_cfg:
+            msg+=f"{section}:TASKS has been renamed to {section}:NPROCS\n"
+    # The tasks_per_node settings have been removed: the number of processes per node
+    # (Rocoto's ppn) of a tool's jobs is now always that tool's NPROCS setting (or 1 for
+    # tasks that run a single process).
+    for section, sect_cfg in cfg.items():
+        if isinstance(sect_cfg, dict) and isinstance(sect_cfg.get("execution"), dict) \
+                and "tasks_per_node" in sect_cfg["execution"]:
+            msg+=f"{section}:execution:tasks_per_node has been removed; the number of processes\n"
+            msg+="per node of a tool's jobs is now always the tool's NPROCS setting (or 1 for\n"
+            msg+="tasks that run a single process); remove this setting\n"
     if ex:=cfg.get("verification_resources").get("execution"):
         if bad:=ex.get("point2grid"):
             msg+=f"verification_resources:execution contains invalid key `point2grid`:\n{bad}\n"
@@ -183,17 +219,95 @@ def check_bad_settings(cfg):
                 msg+="unknown key {bad}, see config_defaults.yaml for valid settings"
     if bt:=cfg.get("platform").get("BEST_TRACK"):
         msg+=f"Config file contains invalid key `platform: BEST_TRACK`:\n{bt}\n"
-        msg+="The variable `BEST_TRACK` has been renamed to `BEST_TRACK_DIR`"
+        msg+="The variable `BEST_TRACK` has been renamed to `BEST_TRACK_DIR`\n"
+    # Platform settings from the SRW App that have been removed, since nothing
+    # in the workflow used them.
+    for key in ("QUEUE_FCST", "PARTITION_FCST",
+                "FIXaer", "FIXgsm", "FIXlut", "FIXorg", "FIXsfc", "FIXshp",
+                "TEST_EXTRN_MDL_SOURCE_BASEDIR", "TEST_ALT_EXTRN_MDL_SYSBASEDIR_ICS",
+                "TEST_ALT_EXTRN_MDL_SYSBASEDIR_LBCS", "EXTRN_MDL_DATA_STORES"):
+        if key in cfg.get("platform"):
+            msg+=f"platform:{key} has been removed (it was not used); remove this setting\n"
     if vf:=cfg.get("verification"):
         if bad:=vf.get("FCST_SUBDIR_TEMPLATE"):
             msg+=f"verification: contains deprecated key `FCST_SUBDIR_TEMPLATE`:\n{bad}\n"
-            msg+="Prepend this value to `FCST_FN_TEMPLATE` to restore previous functionality"
+            msg+="Prepend this value to `FCST_FN_TEMPLATE` to restore previous functionality\n"
     if msg:
         logger.critical("The following problems with your config must be fixed:")
         logger.critical(msg)
         raise KeyError("Invalid key(s) found in config.yaml file; see above messages for details")
 
     return cfg
+
+
+# Paths of the keys that check_for_unknown_keys() accepts in the user config,
+# with everything under them, although config_defaults.yaml doesn't define
+# them:
+#
+# - rocoto: the Rocoto settings, which may include any task or Rocoto
+#   setting.  uwtools checks them against its Rocoto schema when it writes
+#   the workflow XML file (in generate_wflow.py).
+UNKNOWN_KEY_CHECK_FREE_FORM_PATHS = (
+    "rocoto",
+)
+
+# Names of the keys whose contents check_for_unknown_keys() doesn't check,
+# wherever config_defaults.yaml (or the machine file) defines them:
+#
+# - fields: the definitions of the fields to verify, in field groups (e.g.
+#   fields.APCP) whose names and entries the user chooses.
+#
+# - conf: METplus settings that are written directly to the end of a
+#   METplus configuration file (e.g. genensprod.conf), whose names are those
+#   of METplus, not of the workflow.
+UNKNOWN_KEY_CHECK_FREE_FORM_KEYS = ("fields", "conf")
+
+
+def check_for_unknown_keys(user_config_path, default_config_path, machine_file):
+    """Check that every key in the user config is a workflow setting.
+
+    A key in the user config is a workflow setting if the default config or the machine file
+    defines a key with the same path (e.g. ``verification.VX_FIELD_GROUPS``), with the exceptions
+    in ``UNKNOWN_KEY_CHECK_FREE_FORM_PATHS`` and ``UNKNOWN_KEY_CHECK_FREE_FORM_KEYS`` (see
+    ``find_unknown_config_keys()`` in ``python_utils/unknown_config_keys.py``).  A key that is not a
+    workflow setting is not read by any part of the workflow, so it would be silently ignored;
+    it is most likely misspelled or in the wrong section.  This function raises a ValueError
+    that lists all such keys.
+
+    Args:
+        user_config_path (str or Path): Path to the user config file.
+        default_config_path (str or Path): Path to the default config file
+            (``config_defaults.yaml``).
+        machine_file (str or Path): Path to the machine file of the user's machine.
+
+    Raises:
+        ValueError: If the user config contains keys that are not workflow settings.  The
+                    message lists them.
+    """
+    ref_config = get_yaml_config(default_config_path)
+    ref_config.update_from(get_yaml_config(machine_file))
+    unknown_keys = find_unknown_config_keys(
+        get_yaml_config(user_config_path).data,
+        ref_config.data,
+        UNKNOWN_KEY_CHECK_FREE_FORM_PATHS,
+        UNKNOWN_KEY_CHECK_FREE_FORM_KEYS,
+    )
+    if unknown_keys:
+        raise ValueError(
+            "\n".join(
+                [
+                    f"The user config file {user_config_path} contains the following keys,",
+                    "which are not workflow settings (they are not defined in the default",
+                    f"config file {default_config_path} or in the machine file",
+                    f"{machine_file}):",
+                ]
+                + [f"  {key}" for key in unknown_keys]
+                + [
+                    "These keys would be ignored.  Check the spelling of each key and the",
+                    "section it is in.",
+                ]
+            )
+        )
 
 
 def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
@@ -244,6 +358,23 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     user_config_fp = os.path.join(ushdir, user_config_fn)
     expt_config = load_config_for_setup(ushdir, default_config_fp, user_config_fp)
 
+    # verification_resources.execution.nodes (the number of nodes for each job) is not a
+    # user setting: it is set here, rather than in config_defaults.yaml, so that it cannot
+    # be changed in config.yaml.  It must be 1 because the parallel processes of each job
+    # are started with Python's multiprocessing module (multiprocessing.Pool), which does
+    # not support running processes on more than one node: all processes it starts run on
+    # the node on which the job's script runs, so any other nodes allocated to the job
+    # would sit idle.  It is kept as a variable (used in the rocoto task templates in
+    # parm/wflow) for possible future support of multi-node jobs.  It must be set before
+    # the first call to dereference() below, which renders these templates.
+    ex = expt_config["verification_resources"]["execution"]
+    if "nodes" in ex:
+        raise ValueError(
+            f"verification_resources:execution:nodes is set (to {ex['nodes']}) in the "
+            "user or machine config, but it is not a user setting (each job runs on one "
+            "node); remove it")
+    ex["nodes"] = 1
+
     # Update ush path
     expt_config["user"].update({"USHdir": ushdir,})
     expt_config.dereference(
@@ -256,6 +387,12 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
 
     # Check for invalid or deprecated settings
     expt_config=check_bad_settings(expt_config)
+
+    # Check that every key in the user config is a workflow setting.  (This is
+    # done after check_bad_settings() so that settings that have been renamed
+    # or removed get the more specific messages printed there.)
+    machine_file = Path(ushdir) / "machine" / f"{expt_config['user']['MACHINE'].lower()}.yaml"
+    check_for_unknown_keys(user_config_fp, default_config_fp, machine_file)
 
     #
     # -----------------------------------------------------------------------
@@ -342,7 +479,7 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
         launch_log_fn = workflow_config["WFLOW_LAUNCH_LOG_FN"]
         workflow_config["CRONTAB_LINE"] = (
             f"""*/{intvl_mnts} * * * * cd {exptdir} && """
-            f"""./{launch_script_fn} called_from_cron="True" >> ./{launch_log_fn} 2>&1"""
+            f"""./{launch_script_fn} --called_from_cron="True" >> ./{launch_log_fn} 2>&1"""
         )
     #
     # -----------------------------------------------------------------------
@@ -376,32 +513,89 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     if not expt_config["platform"]["METPLUS_ROOT"]:
         raise ValueError("METPLUS_ROOT must be specified in config or machine file.")
 
-    def _remove_tag(tasks, tag):
-        """Remove the tag for all the tasks in the workflow"""
+    # Check the verification mask settings, and try to find the full path to
+    # the file for each mask in VX_MASKS.  We do this here so that if there is
+    # a problem with a given mask (e.g. its file is missing, or a directory
+    # contains both a .poly and a .nc file for it), it is reported during
+    # experiment generation rather than later when a verification task runs.
+    check_vx_mask_settings(expt_config)
+
+    def _remove_tag(tasks, tag, only_if_empty=False):
+        """Remove the given XML tag from all the tasks in the workflow, or, if only_if_empty is
+        True, only from the tasks in which its value is empty"""
 
         if not isinstance(tasks, dict):
             return
-        for task, task_settings in tasks.items():
-            task_type = task.split("_", maxsplit=1)[0]
-            if task_type == "task":
-                task_settings.pop(tag, None)
-            elif task_type == "metatask":
-                _remove_tag(task_settings, tag)
+        # Loop through all the key-value pairs in the "tasks" dictionary and
+        # consider only those keys that start with "task_" or "metatask_"
+        # (since any others, e.g. a metatask's "var", do not represent tasks).
+        # For a task, the value is a dict containing rocoto's settings for that
+        # task; for a metatask, it is a dict containing the metatask's "var"
+        # and the tasks and metatasks in it, which are processed by calling
+        # this function on it.
+        for key, value in tasks.items():
+            key_type = key.split("_", maxsplit=1)[0]
+            if key_type == "task":
+                if not only_if_empty or not value.get(tag):
+                    value.pop(tag, None)
+            elif key_type == "metatask":
+                _remove_tag(value, tag, only_if_empty)
 
     # Remove all memory tags for platforms that do not support them
     remove_memory = expt_config["platform"]["REMOVE_MEMORY"]
     if remove_memory:
         _remove_tag(rocoto_tasks, "memory")
 
-    # Remove exclusive node usage if not in "platform".yaml
-    exclusive = expt_config["platform"].get("EXCLUSIVE")
-    if not exclusive:
-        _remove_tag(rocoto_tasks, "exclusive")
-
-    for part in ["PARTITION_HPSS", "PARTITION_DEFAULT", "PARTITION_FCST"]:
-        partition = expt_config["platform"].get(part)
-        if not partition:
-            _remove_tag(rocoto_tasks, "partition")
+    # Remove partition tags that should not be passed to the batch scheduler.
+    #
+    # Partitions are a Slurm concept, so if the scheduler is not Slurm (e.g.
+    # PBS Pro on Derecho), remove the partition tags from all the tasks and
+    # log a message saying that partitions are not used.  If, for a non-Slurm
+    # scheduler, the machine file or the user config sets any partitions
+    # anyway (e.g. by mistake), also log a warning listing them as ignored.
+    #
+    # If the scheduler is Slurm, remove the partition tag from each task whose
+    # partition is not set on this machine.  In the workflow YAML files in
+    # parm/wflow, each task's partition is a Jinja expression that evaluates
+    # to an empty string in that case, e.g.
+    #
+    #   partition: '{{ "&PARTITION_HPSS;" if platform.get("PARTITION_HPSS") }}'
+    #
+    # evaluates to
+    #
+    #   partition: ''
+    #
+    # if PARTITION_HPSS is not set.  Left in place, this would be written to
+    # the XML as an empty element, i.e.
+    #
+    #   <partition></partition>
+    #
+    # with unpredictable consequences.
+    sched = expt_config["platform"]["SCHED"]
+    if sched != "slurm":
+        logger.info(
+            f"The scheduler (platform.SCHED) is {sched!r}, not 'slurm', so partitions are not used."
+        )
+        # Create a dictionary containing those PARTITION_... settings under
+        # platform: in the experiment config that are not set to empty strings.
+        partitions_set = {
+            key: value
+            for key, value in expt_config["platform"].items()
+            if key.startswith("PARTITION_") and value
+        }
+        if partitions_set:
+            ignored = "\n".join(
+                f"  platform.{key}: {value}" for key, value in partitions_set.items()
+            )
+            logger.warning(
+                f"The scheduler (platform.SCHED) is {sched!r}, not 'slurm', so the following "
+                f"partition settings are ignored:\n{ignored}"
+            )
+        _remove_tag(rocoto_tasks, "partition")
+    else:
+        # If the scheduler is Slurm, remove the partition key from the rocoto
+        # settings of each task whose partition is an empty string.
+        _remove_tag(rocoto_tasks, "partition", only_if_empty=True)
 
     date_first_cycl = workflow_config["DATE_FIRST_CYCL"]
     date_last_cycl = workflow_config["DATE_LAST_CYCL"]
@@ -459,6 +653,16 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     nbins = int(ens_config["NUM_ENS_BINS"])
     if do_ensemble and nbins < 2:
         raise ValueError(f"NUM_ENS_BINS ({nbins}) must be > 1 for ensemble probability binning")
+    ensmem_indx_min = int(ens_config["ENSMEM_INDX_MIN"])
+    ensmem_indx_max = int(ens_config["ENSMEM_INDX_MAX"])
+    if ensmem_indx_min < 0:
+        raise ValueError(f"ENSMEM_INDX_MIN ({ensmem_indx_min}) must be >= 0")
+    if ensmem_indx_max != ensmem_indx_min + nummems - 1:
+        raise ValueError(
+            f"ENSMEM_INDX_MAX ({ensmem_indx_max}) must equal ENSMEM_INDX_MIN + NUM_ENS_MEMBERS - 1 "
+            f"({ensmem_indx_min} + {nummems} - 1 = {ensmem_indx_min + nummems - 1}); "
+            "ENSMEM_INDX_MAX is calculated automatically, so it does not need to be set"
+        )
 
     #
     # If FCST_FN_TEMPLATE is a string, make it a list of strings, one entry per ensemble member.
@@ -475,7 +679,21 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
             logger.error(f"NUM_ENS_MEMBERS={nummems}\nFCST_FN_TEMPLATE={fns}")
             raise ValueError("Number of entries in FCST_FN_TEMPLATE must equal number of members!")
     else:
-        raise TypeError("Invalid FCST_FN_TEMPLATE entry type {type(fns)}: {fns}")
+        raise TypeError(f"Invalid FCST_FN_TEMPLATE entry type {type(fns)}: {fns}")
+
+    #
+    # Ensure that ENS_TIME_LAG_HRS has exactly one entry per ensemble member, for members
+    # ENSMEM_INDX_MIN through ENSMEM_INDX_MAX (in that order).
+    #
+    time_lags = ens_config["ENS_TIME_LAG_HRS"]
+    if not isinstance(time_lags, list):
+        raise TypeError(f"ENS_TIME_LAG_HRS must be a list; got {type(time_lags)}: {time_lags}")
+    if len(time_lags) != nummems:
+        raise ValueError(
+            f"ENS_TIME_LAG_HRS has {len(time_lags)} entries but must have exactly one entry per "
+            f"ensemble member, i.e. NUM_ENS_MEMBERS = {nummems} entries (for members "
+            f"{ensmem_indx_min} through {ensmem_indx_max}):\n  {time_lags = }"
+        )
 
     # Update dictionary with modified settings
     ens_config["NUM_ENS_MEMBERS"] = nummems
@@ -601,13 +819,34 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
        "metatask_GridStat_REFC_RETOP_ensprob",
        "metatask_vcast_REFC_RETOP",]
 
-    vx_field_groups_all_by_obtype["NDAS"] = ["SFC", "UPA"]
+    # The SFC and UPA field groups are verified against either NDAS or GDAS
+    # obs, as specified by VX_OBTYPE_SFC_UPA.  The obs type not selected gets
+    # no field groups, so its tasks are removed from the workflow.  (The
+    # SFC/UPA ensemble mean and probabilistic PointStat metatasks are used
+    # with either obs type, so they are handled separately below.)
+    vx_obtype_sfc_upa = vx_config["VX_OBTYPE_SFC_UPA"]
+    for obtype in ["NDAS", "GDAS"]:
+        vx_field_groups_all_by_obtype[obtype] \
+        = ["SFC", "UPA"] if obtype == vx_obtype_sfc_upa else []
+
+    # VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, since it is used as a
+    # condition in the METplus config templates, in which a string such as
+    # "false" would count as true.
+    include_sfcshp = vx_config["VX_GDAS_SFC_INCLUDE_SFCSHP"]
+    if not isinstance(include_sfcshp, bool):
+        raise ValueError(
+            "verification:VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, i.e. "
+            f"true or false (without quotes), but it is set to {include_sfcshp!r} "
+            f"(type {type(include_sfcshp).__name__})")
+
     vx_metatasks_all_by_obtype["NDAS"] \
     = ["task_get_obs_ndas",
        "task_run_MET_Pb2nc_obs_NDAS",
-       "metatask_GenEnsProd_EnsembleStat_SFC_UPA",
-       "metatask_PointStat_SFC_UPA_ensmean",
-       "metatask_PointStat_SFC_UPA_ensprob",
+    ]
+
+    vx_metatasks_all_by_obtype["GDAS"] \
+    = ["task_get_obs_gdas",
+       "task_run_MET_Pb2nc_obs_GDAS",
     ]
 
     vx_field_groups_all_by_obtype["AERONET"] = ["AOD"]
@@ -650,6 +889,30 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
                         )
                     )
                     rocoto_config["tasks"].pop(metatask)
+
+    # Remove the SFC/UPA GenEnsProd/EnsembleStat, ensemble mean PointStat and
+    # probabilistic PointStat metatasks if neither the SFC nor the UPA field
+    # group is specified for verification.
+    # These metatasks are used with whichever obs type (NDAS or GDAS) is
+    # selected for SFC and UPA, so they cannot be listed under either obs type
+    # in vx_metatasks_all_by_obtype above: the loop above would then remove
+    # them whenever that obs type is not the selected one, even though they
+    # are still needed for the other.
+    if not set(vx_field_groups) & {"SFC", "UPA"}:
+        for metatask in ["metatask_GenEnsProd_EnsembleStat_SFC_UPA",
+                         "metatask_PointStat_SFC_UPA_ensmean",
+                         "metatask_PointStat_SFC_UPA_ensprob"]:
+            if metatask in rocoto_config["tasks"]:
+                logging.info(
+                    dedent(
+                        f"""
+                    Removing verification (meta)task
+                      "{metatask}"
+                    from workflow since neither the SFC nor the UPA field group is
+                    specified for verification."""
+                    )
+                )
+                rocoto_config["tasks"].pop(metatask)
     #
     # -----------------------------------------------------------------------
     #
@@ -660,7 +923,7 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # -----------------------------------------------------------------------
     #
     if vx_field_groups:
-        obtypes_all = ["CCPA", "NOHRSC", "MRMS", "NDAS", "AERONET", "AIRNOW", "GOESAOD"]
+        obtypes_all = ["CCPA", "NOHRSC", "MRMS", "NDAS", "GDAS", "AERONET", "AIRNOW", "GOESAOD"]
         obs_basedir_var_names = [f"{obtype}_OBS_DIR" for obtype in obtypes_all]
         obs_basedirs_dict = {key: vx_config[key] for key in obs_basedir_var_names}
         obs_basedirs_orig = list(obs_basedirs_dict.values())

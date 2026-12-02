@@ -15,7 +15,7 @@ from string import Template
 
 import uwtools.api.config as uwconfig
 
-from python_utils import setup_logging,render_metplus_confs, run_metplus
+from python_utils import get_ensmem_info, setup_logging,render_metplus_confs, run_metplus
 from set_leadhrs import set_leadhrs
 
 def regrid_data_plane(config_file,cdate,field_group,obtype):
@@ -43,8 +43,8 @@ def regrid_data_plane(config_file,cdate,field_group,obtype):
     * Reads the experiment configuration and pulls verification settings.
     * Determines valid lead hours with `set_leadhrs`. Raises RuntimeError if the list is empty.
     * Generates a METplus configuration file for each lead hour using `render_metplus_confs`.
-    * Executes `run_metplus` for each config file via a `multiprocessing.Pool` of 
-      `regriddataplane: TASKS` workers.
+    * Executes `run_metplus` for each config file via a `multiprocessing.Pool` of
+      `regriddataplane: NPROCS` worker processes.
     * A METplus log file is written for each parallel task.
     """
     lgr = logging.getLogger(__name__)
@@ -56,12 +56,17 @@ def regrid_data_plane(config_file,cdate,field_group,obtype):
     vxcfg = cfg["verification"]
     rdpcfg = cfg['regriddataplane']
 
+    # This tool is run only for a single (deterministic) forecast, i.e. it does not loop over
+    # ensemble members; the forecast is taken to be the member with index ENSMEM_INDX_MIN. For
+    # consistency with the other vx scripts, get_ensmem_info() is called to get the member's name
+    # and forecast file name template, so that FCST_FN_TEMPLATE may contain ${ensmem_name}.
+    # The time lag is kept at 0 because this tool does not honor time lag shifts.
+    ensmem_info = get_ensmem_info(cfg, cfg["ensemble"]["ENSMEM_INDX_MIN"])
+
     # Make a dictionary of variables that may need to be substituted; these will be used to replace
     # bash-like variables in some strings. This is needed to maintain some functionality while we
     # still have a mix of bash and python exscripts.
-    subvars = {
-            "time_lag": 0,
-              }
+    subvars = ensmem_info.get_fn_template_vars(apply_time_lag=False)
 
     # Set paths and file templates for input to and output from the MET/
     # METplus tool to be run as well as other file/directory parameters.
@@ -84,7 +89,7 @@ def regrid_data_plane(config_file,cdate,field_group,obtype):
     #RegridDataPlane does not honor "time lag" shifts, so remove from template
     fcst_fn_template=Path(
                      vxcfg["VX_FCST_INPUT_BASEDIR"],
-                     Template(vxcfg["FCST_FN_TEMPLATE"][0]).substitute(subvars)
+                     Template(ensmem_info.fcst_fn_template).substitute(subvars)
                      )
     output_dir=Path(exptdir, cdate, "metprd", metplus_tool_camel_case)
     # Make sure the MET/METplus output directory(ies) exists.
@@ -136,11 +141,11 @@ def regrid_data_plane(config_file,cdate,field_group,obtype):
                'level': 'L550'
                }
 
-    numprocs=rdpcfg['TASKS']
+    numprocs=rdpcfg['NPROCS']
     conf_files = render_metplus_confs(cfg,settings,metplus_config_tmpl_fn,vx_leadhr_list,numprocs)
     lgr.debug(f"{conf_files=}")
 
-    lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} tasks")
+    lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} processes")
     args = []
     for config_fn in conf_files:
         args.append( (os.path.join(cfg['user']['METPLUS_CONF'], "common.conf"),config_fn) )

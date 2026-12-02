@@ -18,7 +18,10 @@ from string import Template
 
 import uwtools.api.config as uwconfig
 
-from python_utils import setup_logging, render_metplus_confs, make_var_list, merge_field_configs
+from python_utils import (
+    get_ensmem_info, get_file_for_each_vx_mask, setup_logging, render_metplus_confs,
+    make_var_list, merge_field_configs
+)
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
 
@@ -32,17 +35,19 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
     config_file : str
         Path to the experiment YAML configuration file.
     cdate : str
-        Eight‑digit cycle date in ``YYYYMMDDHH`` format.
+        Eight-digit cycle date in ``YYYYMMDDHH`` format.
     obs_dir : str
         Directory containing observation files for the chosen ``obtype``.
     field_group : str
         Group of observation fields to verify (e.g., ``APCP``, ``REFC``, ``SFC``).
     obtype : str
-        Observation type for this verification task (e.g., ``NOHRSC``, ``CCPA``, ``NDAS``).
+        Observation type for this verification task (e.g., ``NOHRSC``, ``CCPA``,
+        ``NDAS``, ``GDAS``).
     accum_hh : int
         Accumulation hours for the observation type.
     ensmem_index : int
-        Index of the ensemble member to process (``0`` for deterministic runs).
+        Index of the forecast (ensemble) member to process, from ``ENSMEM_INDX_MIN`` to
+        ``ENSMEM_INDX_MAX`` (``ENSMEM_INDX_MIN`` for deterministic runs).
 
     Returns
     -------
@@ -59,7 +64,7 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
     * For each parallel task, it builds a list of valid lead hours, renders a configuration file
       based on the Jinja template in parm/metplus/, and executes the METplus tasks in parallel
       using ``multiprocessing.Pool``.
-    * Errors are raised for missing observation directories, empty lead‑hour lists, or unsupported
+    * Errors are raised for missing observation directories, empty lead-hour lists, or unsupported
       task/observation type combinations.
     * A METplus log file is written for each parallel task.
     """
@@ -80,15 +85,11 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
     # whether we are running GridStat or Pointstat (geom)
     geom, _, _, met_out_name, met_filedir_name = set_vx_params(obtype,field_group,accum_hh)
 
-    ensmem=f"mem{str(ensmem_index).zfill(vxcfg['VX_NDIGITS_ENSMEM_NAMES'])}"
-
-    # Set ensemble time lag settings
-    lgr.debug(f"{cfg['ensemble']['ENS_TIME_LAG_HRS']=}")
-    lgr.debug(f"{ensmem_index=}")
-    lgr.debug(f"{vxcfg['VX_NDIGITS_ENSMEM_NAMES']=}")
-    time_lag = 0
-    if do_ens:
-        time_lag = cfg['ensemble']['ENS_TIME_LAG_HRS'][ensmem_index]*3600
+    # Get the member's name, time lag (in seconds), and forecast file name template
+    ensmem_info = get_ensmem_info(cfg, ensmem_index)
+    lgr.debug(f"{ensmem_info=}")
+    ensmem = ensmem_info.name
+    time_lag = ensmem_info.time_lag
 
     # Make a dictionary of variables that may need to be substituted; these will be used to replace
     # bash-like variables in some strings. This is needed to maintain some functionality while we
@@ -96,8 +97,8 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
     subvars = {
             "FIELD_GROUP": field_group,
             "ACCUM_HH": f"{accum_hh:02}",
-            "ensmem_name": f"mem{str(ensmem_index).zfill(vxcfg['VX_NDIGITS_ENSMEM_NAMES'])}",
-            "time_lag": time_lag,
+            # The member's variables (see EnsmemInfo.get_fn_template_vars())
+            **ensmem_info.get_fn_template_vars(),
               }
 
     # Set paths and file templates for input to and output from the MET/
@@ -138,30 +139,30 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
             obs_in_dir = obs_dir
             fcst_in_dir = vxcfg["VX_FCST_INPUT_BASEDIR"]
             obs_in_fn_template = vxcfg["OBS_MRMS_FN_TEMPLATES"][1]
-            fcst_fn_tmpl = Template(vxcfg["FCST_FN_TEMPLATE"][ensmem_index]).substitute(subvars)
+            fcst_fn_tmpl = Template(ensmem_info.fcst_fn_template).substitute(subvars)
         elif met_filedir_name == "RETOP":
             obs_in_dir = obs_dir
             fcst_in_dir = vxcfg["VX_FCST_INPUT_BASEDIR"]
             obs_in_fn_template = vxcfg["OBS_MRMS_FN_TEMPLATES"][3]
-            fcst_fn_tmpl = Template(vxcfg["FCST_FN_TEMPLATE"][ensmem_index]).substitute(subvars)
+            fcst_fn_tmpl = Template(ensmem_info.fcst_fn_template).substitute(subvars)
         else:
             raise ValueError(f"Invalid OBTYPE for GridStat: {obtype}")
 
     elif geom == "point":
         metplus_tool_name = "point_stat"
         metplus_tool_camel_case = "PointStat"
-        if obtype == "NDAS":
+        if obtype in ["NDAS", "GDAS"]:
             obs_in_dir = Path(exptdir, "metprd", "Pb2nc_obs")
             fcst_in_dir = vxcfg["VX_FCST_INPUT_BASEDIR"]
-            obs_in_fn_template = vxcfg["OBS_NDAS_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT"]
-            fcst_fn_tmpl = Template(vxcfg["FCST_FN_TEMPLATE"][ensmem_index]).substitute(subvars)
+            obs_in_fn_template = vxcfg[f"OBS_{obtype}_SFCandUPA_FN_TEMPLATE_PB2NC_OUTPUT"]
+            fcst_fn_tmpl = Template(ensmem_info.fcst_fn_template).substitute(subvars)
         elif obtype == "AERONET":
             #AERONET format has slightly different names for different tasks
             met_filedir_name = "AERONET_AOD"
             obs_in_dir = Path(exptdir, "metprd", "Ascii2nc_obs")
             fcst_in_dir = vxcfg["VX_FCST_INPUT_BASEDIR"]
             obs_in_fn_template = vxcfg["OBS_AERONET_FN_TEMPLATE_ASCII2NC_OUTPUT"]
-            fcst_fn_tmpl = Template(vxcfg["FCST_FN_TEMPLATE"][ensmem_index]).substitute(subvars)
+            fcst_fn_tmpl = Template(ensmem_info.fcst_fn_template).substitute(subvars)
         elif obtype == "AIRNOW":
             # AIRNOW format has slightly different names for different tasks, and also differs
             # based on ob source
@@ -224,13 +225,7 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
                            f"{vxcfg['NUM_MISSING_OBS_FILES_MAX']})\n"\
                             "returned an empty list.")
 
-    vx_mask_files=[]
-    if vxcfg["VX_MASK"]:
-        for mask in vxcfg["VX_MASK"]:
-            if os.path.isfile(maskfile:=f"{cfg['user']['METPLUS_CONF']}/{mask}.poly"):
-                vx_mask_files.append(maskfile)
-            else:
-                vx_mask_files.append(f"{os.environ['MET_INSTALL_DIR']}/share/met/poly/{mask}.poly")
+    vx_mask_files = get_file_for_each_vx_mask(cfg)
 
     # Set the names of the template METplus configuration file, the resulting rendered conf file,
     # and the METplus log file
@@ -251,6 +246,18 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
         fcst_level="all"
     var_list=make_var_list(vx_config_dict,field_group,fcst_level)
 
+    # Determine whether any field in this field group is given forecast or
+    # observation thresholds.  Categorical statistics (e.g. contingency table
+    # counts and statistics) can only be meaningfully computed for fields with
+    # thresholds.  For fields without thresholds, MET would write the line
+    # types for categorical statistics (e.g. the FHO, CTC, and CTS line types)
+    # with a threshold of NA, which results in all matched pairs being counted
+    # as hits, so these line types would contain no useful information.  Thus,
+    # these line types are requested in the output only if at least one field
+    # in the group has thresholds.
+    has_thresholds = any(field.get('fcst_thresholds') or field.get('obs_thresholds')
+                         for field in vx_config_dict.get(field_group, []))
+
     # Define variables that appear in the jinja template, add to existing settings dict.
     settings = {
                'metplus_tool_name': metplus_tool_name,
@@ -267,6 +274,10 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
                'obs_input_fn_template': obs_in_fn_template,
                'fcst_input_dir': fcst_in_dir,
                'fcst_input_fn_template': fcst_fn_tmpl,
+               'climo_mean_input_dir': vxcfg['VX_CLIMO_MEAN_INPUT_DIR'],
+               'climo_mean_input_template': vxcfg['VX_CLIMO_MEAN_INPUT_TEMPLATE'],
+               'climo_stdev_input_dir': vxcfg['VX_CLIMO_STDEV_INPUT_DIR'],
+               'climo_stdev_input_template': vxcfg['VX_CLIMO_STDEV_INPUT_TEMPLATE'],
                'output_dir': output_dir,
                'staging_dir': staging_dir,
                'vx_fcst_model_name': vxcfg['VX_FCST_MODEL_NAME'],
@@ -279,24 +290,28 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
                'fieldname_in_met_output': met_out_name,
                'fieldname_in_met_filedir_names': met_filedir_name,
                'obtype': obtype,
+               # Whether GDAS surface vx also uses marine surface (SFCSHP) obs
+               'vx_gdas_sfc_include_sfcshp': vxcfg['VX_GDAS_SFC_INCLUDE_SFCSHP'],
                'accum_hh': f"{accum_hh:02}",
                'accum_no_pad': accum_hh,
                'metplus_templates_dir': cfg['user']['METPLUS_CONF'],
                'input_field_group': field_group,
                # Variable list
                'var_list': var_list,
+               # Whether to write categorical (threshold-based) statistics
+               'write_categorical_stats': has_thresholds,
                # Verification mask settings
-               'vx_mask': ', '.join(vx_mask_files),
+               'vx_mask_files': ', '.join(vx_mask_files),
                # Rest of settings from yaml file
                'vx_config_dict': vx_config_dict
                }
 
-    numprocs = int(cfg[metplus_tool_camel_case.lower()]["TASKS"])
+    numprocs = int(cfg[metplus_tool_camel_case.lower()]["NPROCS"])
 
     conf_files = render_metplus_confs(cfg,settings,metplus_config_tmpl_fn,vx_leadhr_list,numprocs)
     lgr.debug(f"{conf_files=}")
 
-    lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} tasks")
+    lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} processes")
     mpargs = []
     for config_fn in conf_files:
         mpargs.append( (os.path.join(cfg['user']['METPLUS_CONF'], "common.conf"),config_fn) )
@@ -309,7 +324,7 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
 
 
 def run_metplus(common_config,config_fn):
-    """Calls the run_metplus script as a subprocess. If TASKS > 1 and vx_leadhr_list > 1,
+    """Calls the run_metplus script as a subprocess. If NPROCS > 1 and vx_leadhr_list > 1,
     calls in with starmap for the number of tasks specified."""
 
     # Run METplus
@@ -334,11 +349,11 @@ if __name__ == "__main__":
     parser.add_argument('--cycle_date', required=True, type=str,
            help='Eight-digit cycle date (YYMMDDHH)')
     parser.add_argument('--ensmem_index', required=True, type=int,
-           help='The index for this ensemble member (0 for deterministic)')
+           help='The index for this ensemble member (ENSMEM_INDX_MIN for deterministic)')
     parser.add_argument('--field_group', required=True, type=str,
            help='Group of fields for this verification task (e.g. APCP, REFC, SFC, etc.)')
     parser.add_argument('--obtype', required=True, type=str,
-           help='Observation type for this verification task (e.g. NOHRSC, CCPA, NDAS, etc.)')
+           help='Observation type for this verification task (e.g. NOHRSC, CCPA, NDAS, GDAS, etc.)')
     parser.add_argument('--obs_dir', required=True, type=str,
            help='Observation directory for this obtype')
     parser.add_argument('-v', '--verbose', action='store_true',

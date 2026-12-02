@@ -3,13 +3,11 @@ metadata:
     This test checks the capability of the workflow to run verification tasks
     for smoke obs (AERONET AOD and AIRNOW PM) using RRFS prototype output.
 workflow:
-  CCPP_PHYS_SUITE: FV3_RAP
   DATE_FIRST_CYCL: '2023071712'
   DATE_LAST_CYCL: '2023071712'
   FCST_LEN_HRS: 6
   PREEXISTING_DIR_METHOD: rename
 verification:
-  VX_FCST_MODEL_NAME: RRFS_smoke_test
   VX_FIELD_GROUPS: [ "AOD", "PM25", "PM10" ]
   VX_FCST_MODEL_NAME: RRFS_CONUS
   VX_FCST_INPUT_BASEDIR: '{{ platform.STAGED_DATA }}/RRFS'
@@ -17,4 +15,4 @@ verification:
   AERONET_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/aeronet"
   AIRNOW_OBS_DIR: "{{ workflow.EXPTDIR }}/obs_data/airnow"
   OBS_DATA_STORE_AERONET: http
-  VX_TASKS: 4
+  VX_NPROCS: 4
