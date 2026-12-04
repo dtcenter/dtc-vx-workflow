@@ -50,7 +50,7 @@ user:
   # - The file common.conf, containing the settings that all the METplus
   #   tools share.
   # - The Jinja templates of the METplus config files (in the
-  #   config_templates directory).
+  #   conf_templates directory).
   # - The verification masks that come with the workflow (in the vx_masks
   #   directory).
   #  

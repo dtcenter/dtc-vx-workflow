@@ -221,7 +221,7 @@ def render_metplus_confs(cfg,settings,template_fn,vx_leadhr_list,nprocs,extra=No
     num_fhrs = len(vx_leadhr_list)
     outconfs = []
     logger.debug(f"Loading METplus conf template file: {template_fn}")
-    templates_dir = os.path.join(cfg['user']['METPLUS_PARMdir'], 'config_templates')
+    templates_dir = os.path.join(cfg['user']['METPLUS_PARMdir'], 'conf_templates')
     logger.debug(f"from directory {templates_dir}")
     env = Environment(loader=FileSystemLoader(templates_dir))
     template = env.get_template(template_fn)

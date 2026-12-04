@@ -91,7 +91,7 @@ The |topdir| structure follows the standards laid out in the :term:`NCEP` Centra
    │   ├── data_locations.yml
    │   ├── metplus/
    │   │   ├── common.conf
-   │   │   ├── config_templates/
+   │   │   ├── conf_templates/
    │   │   │   ├── <Tool>.conf
    │   │   │   └── vx_mask_settings.jinja
    │   │   └── vx_masks/
