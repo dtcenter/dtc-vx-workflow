@@ -92,6 +92,7 @@ def _write_yaml(path, data):
 
 
 def vcast_reliability(config_file, field_group, accum_hh=None, manifest_path=None):
+    # pylint: disable=too-many-branches,too-many-statements
     """Generate the VCasT aggregation + plotting YAMLs for a grid field group, plus a manifest.
 
     Parameters

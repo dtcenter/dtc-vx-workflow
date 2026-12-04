@@ -260,7 +260,8 @@ def gridstat_or_pointstat_ensprob(
     # ---------------------------------------------------------------------
     flag_dir = Path(cfg["workflow"]["WFLOW_FLAG_FILES_DIR"])
     flag_dir.mkdir(parents=True, exist_ok=True)
-    flag_file = flag_dir / f"{metplus_tool_camel_case}_ensprob_{met_filedir_name}_{cdate}_complete.txt"
+    flag_file = flag_dir / \
+                f"{metplus_tool_camel_case}_ensprob_{met_filedir_name}_{cdate}_complete.txt"
     flag_file.touch()
 
     lgr.info(f"{metplus_tool_camel_case}_ensprob completed successfully.")
