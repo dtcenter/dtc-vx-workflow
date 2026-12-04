@@ -16,7 +16,7 @@ from string import Template
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-    eval_metplus_timestr_tmpl, get_ensmem_info, get_metplus_common_conf_fp, render_metplus_confs,
+    eval_metplus_timestr_tmpl, get_ensmem_info, render_metplus_confs,
     run_metplus, setup_logging
 )
 from set_leadhrs import set_leadhrs
@@ -137,7 +137,7 @@ def tcrmw(config_file, cdate):
     lgr.debug(f"{conf_files=}")
 
     lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} processes")
-    common_conf = get_metplus_common_conf_fp(cfg)
+    common_conf = cfg["user"]["METPLUS_COMMON_CONF"]
     mpargs = [(common_conf, config_fn) for config_fn in conf_files]
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified

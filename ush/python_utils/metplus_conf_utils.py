@@ -190,14 +190,6 @@ def make_var_list(vx_config_dict,field_group,level,ens=False):
 
     return var_list
 
-def get_metplus_common_conf_fp(cfg):
-    """Returns the path to common.conf, the METplus config file with the settings that all the
-    METplus tools share.  The workflow passes it to run_metplus.py before each tool's own config
-    file.
-
-    cfg (dict): The experiment configuration, i.e. the contents of var_defns.yaml"""
-    return os.path.join(cfg["user"]["METPLUS_PARMdir"], "common.conf")
-
 def render_metplus_confs(cfg,settings,template_fn,vx_leadhr_list,nprocs,extra=None):
     """Renders metplus conf files from the appropriate template and user settings.
     If nprocs > 1 and vx_leadhr_list contains more than one lead hour, renders a

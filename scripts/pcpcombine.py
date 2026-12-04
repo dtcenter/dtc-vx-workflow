@@ -19,7 +19,7 @@ from typing import Optional
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-    get_ensmem_info, run_metplus, get_metplus_common_conf_fp, render_metplus_confs, setup_logging
+    get_ensmem_info, run_metplus, render_metplus_confs, setup_logging
 )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -268,7 +268,7 @@ def pcpcombine(
     lgr.debug(f"{conf_files=}")
 
     lgr.info(f"Running {metplus_tool_camel_case} ({fcst_or_obs}) with METplus")
-    common_conf = get_metplus_common_conf_fp(cfg)
+    common_conf = cfg["user"]["METPLUS_COMMON_CONF"]
     mpargs = [(common_conf, config_fn) for config_fn in conf_files]
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified

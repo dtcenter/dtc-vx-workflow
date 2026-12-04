@@ -41,8 +41,8 @@ from .config_parser import (
     extend_yaml,
 )
 from .metplus_conf_utils import (
-    get_metplus_common_conf_fp, render_metplus_confs, make_var_list, make_ensprob_var_list,
-    make_ensmean_var_list, merge_field_configs
+    render_metplus_confs, make_var_list, make_ensprob_var_list, make_ensmean_var_list,
+    merge_field_configs
 )
 from .eval_metplus_tmpl import eval_metplus_timestr_tmpl, eval_metplus_dt_tmpl
 from .parse_test_list import get_tests_to_run, get_pretty_list, get_test_name

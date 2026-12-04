@@ -16,7 +16,7 @@ from pathlib import Path
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-    eval_metplus_dt_tmpl, get_metplus_common_conf_fp, render_metplus_confs, setup_logging
+    eval_metplus_dt_tmpl, render_metplus_confs, setup_logging
 )
 
 
@@ -118,7 +118,7 @@ def ascii2nc_obs(config_file, cdate, obtype):
     lgr.debug(f"{conf_file=}")
 
     lgr.info(f"Running {metplus_tool_camel_case} with METplus")
-    run_metplus(get_metplus_common_conf_fp(cfg), conf_file[0])
+    run_metplus(cfg["user"]["METPLUS_COMMON_CONF"], conf_file[0])
 
     lgr.info(f"Making completion flag file for {obtype}, cycle {cdate}")
     create_flag_file(cfg, obtype, cdate[0:8])

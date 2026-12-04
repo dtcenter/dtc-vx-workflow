@@ -18,7 +18,7 @@ import uwtools.api.config as uwconfig
 
 # Import utilities and helpers
 from python_utils import (
-    eval_metplus_dt_tmpl, get_metplus_common_conf_fp, render_metplus_confs, setup_logging
+    eval_metplus_dt_tmpl, render_metplus_confs, setup_logging
 )
 
 
@@ -122,7 +122,7 @@ def pb2nc(config_file: str, cycle_date: str, obtype: str, verbose: bool = False)
     lgr.debug(f"{conf_files=}")
 
     lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} processes")
-    common_conf = get_metplus_common_conf_fp(cfg)
+    common_conf = cfg["user"]["METPLUS_COMMON_CONF"]
     mpargs = [(common_conf, config_fn) for config_fn in conf_files]
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified

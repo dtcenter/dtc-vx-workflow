@@ -20,7 +20,7 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
      get_file_for_each_vx_mask, make_ensprob_var_list, merge_field_configs,
-     get_metplus_common_conf_fp, render_metplus_confs, run_metplus, setup_logging
+     render_metplus_confs, run_metplus, setup_logging
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -237,7 +237,7 @@ def gridstat_or_pointstat_ensprob(
     lgr.debug(f"{conf_files=}")
 
     lgr.info(f"Running {metplus_tool_camel_case}_ensprob with METplus with {numprocs} processes")
-    common_conf = get_metplus_common_conf_fp(cfg)
+    common_conf = cfg["user"]["METPLUS_COMMON_CONF"]
     mpargs = [(common_conf, config_fn) for config_fn in conf_files]
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified

@@ -97,6 +97,10 @@ Workflow Directories
    * The Jinja templates of the METplus config files (in the ``conf_templates`` directory).
    * The verification masks that come with the workflow (in the ``vx_masks`` directory; see ``VX_MASKS``).
 
+``METPLUS_COMMON_CONF``: (Default: ``'{{ user.METPLUS_PARMdir }}/common.conf'``)
+   The path to the METplus common config file, i.e. the file containing settings shared by all the
+   METplus tools.  The workflow passes it to METplus before each tool's own config file.
+
 .. _PlatformConfig:
 
 .. _user:
