@@ -52,3 +52,7 @@ from .unknown_config_keys import find_unknown_config_keys
 from .vx_mask_files import (
     check_vx_mask_settings, get_vx_mask_grids_and_files, get_vx_masks_for_mode
 )
+from .vx_field_groups import (
+    VALID_OBTYPES_BY_VALID_FG, CUMULATIVE_FGS, get_valid_fgs, get_valid_obtypes,
+    get_obtype_setting_name_by_fg, get_obtype_used_by_each_fg_to_verify, get_obtypes_used_in_expt
+)

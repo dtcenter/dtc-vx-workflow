@@ -25,6 +25,9 @@ from python_utils import (
     check_vx_mask_settings,
     find_duplicate_yaml_keys,
     find_unknown_config_keys,
+    get_obtypes_used_in_expt,
+    get_valid_fgs,
+    get_valid_obtypes,
 )
 
 from set_cycle_and_obs_timeinfo import (
@@ -824,54 +827,10 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     #
     # -----------------------------------------------------------------------
     #
-    # Create dictionary containing all the obs types that each valid field group
-    # (fg) can be verified against.  This defines both the set of valid field
-    # groups and valid obs types.
-    valid_obtypes_by_valid_fg = {
-        "APCP": ["CCPA"],
-        "ASNOW": ["NOHRSC"],
-        "REFC": ["MRMS"],
-        "RETOP": ["MRMS"],
-        "SFC": ["NDAS", "GDAS"],
-        "UPA": ["NDAS", "GDAS"],
-        "AOD": ["AERONET"],
-        "PM25": ["AIRNOW"],
-        "PM10": ["AIRNOW"],
-        "GOESAOD": ["GOESAOD"],
-        "GOESADP": ["GOESADP"],
-    }
-
-    # Get the list of valid field groups from the keys in
-    # valid_obtypes_by_valid_fg.
-    valid_fgs = list(valid_obtypes_by_valid_fg.keys())
-
-    # Create a list of all valid obs types, i.e. all the obs types in the
-    # values of valid_obtypes_by_valid_fg, without duplicates and in the order
-    # in which they first appear there.
-    valid_obtypes = []
-    for possible_obtypes in valid_obtypes_by_valid_fg.values():
-        for obtype in possible_obtypes:
-            if obtype not in valid_obtypes:
-                valid_obtypes.append(obtype)
-
-    # For each field group in valid_obtypes_by_valid_fg that can accept more
-    # than one obs type, specify the name of the setting in the workflow config
-    # file that selects the obs type.
-    obtype_setting_name_by_fg = {}
-    for fg, possible_obtypes in valid_obtypes_by_valid_fg.items():
-        if len(possible_obtypes) > 1:
-            if fg == "SFC":
-                setting_name = "VX_OBTYPE_SFC_UPA"
-            elif fg == "UPA":
-                setting_name = "VX_OBTYPE_SFC_UPA"
-            else:
-                raise ValueError(
-                    f"Field group {fg} can be verified against more than one "
-                    f"obs type ({possible_obtypes}), but no config setting that "
-                    f"selects the obs type is specified for it.  Such a setting "
-                    f"must be created and added to the loop that sets "
-                    f"obtype_setting_name_by_fg.")
-            obtype_setting_name_by_fg[fg] = setting_name
+    # Get the valid field groups (fgs) and the valid obs types (see
+    # python_utils/vx_field_groups.py).
+    valid_fgs = get_valid_fgs()
+    valid_obtypes = get_valid_obtypes()
 
     # Set the Rocoto (meta)tasks needed by each valid obs type.  Currently,
     # these consist of the obs type's retrieval and obs preprocessing tasks.
@@ -960,31 +919,8 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # Get the field groups to verify in this experiment.
     fgs_to_verify = vx_config["VX_FIELD_GROUPS"]
 
-    # Set the obs type to use for each field group to be verified in this
-    # experiment.  For a field group that has a config setting for selecting
-    # its obs type (e.g. VX_OBTYPE_SFC_UPA), this is the obs type selected by
-    # that setting; for any other field group, it is its only obs type.  The
-    # result is a dictionary with the field groups to be verified as the keys
-    # and the corresponding obs types to verify against (with exactly one such
-    # type per key/field group) as the values.
-    obtype_used_by_fgs_to_verify = {}
-    for fg in fgs_to_verify:
-        possible_obtypes = valid_obtypes_by_valid_fg[fg]
-        if len(possible_obtypes) > 1:
-            setting_name = obtype_setting_name_by_fg[fg]
-            obtype = vx_config[setting_name]
-            if obtype not in possible_obtypes:
-                raise ValueError(
-                    f"{setting_name} is set to {obtype!r}, but field group {fg} can "
-                    f"only be verified against these obs types: {possible_obtypes}")
-            obtype_used_by_fgs_to_verify[fg] = obtype
-        else:
-            obtype_used_by_fgs_to_verify[fg] = possible_obtypes[0]
-
-    # Create the set of obs types that will be used in this experiment.  Each
-    # is listed once, even if it is used for more than one field group (e.g.
-    # MRMS for REFC and RETOP).
-    obtypes_used = set(obtype_used_by_fgs_to_verify.values())
+    # Get the obs types used in this experiment.
+    obtypes_used_in_expt = get_obtypes_used_in_expt(vx_config)
 
     # Remove the (meta)tasks needed by each obs type that is not used in the
     # experiment.  A (meta)task listed under more than one obs type is removed
@@ -995,7 +931,7 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # therefore removed if GOESAOD is verified but GOESADP is not, although the
     # GOESAOD verification depends on it.
     for obtype, metatasks in metatasks_for_each_valid_obtype.items():
-        if obtype not in obtypes_used:
+        if obtype not in obtypes_used_in_expt:
             for metatask in metatasks:
                 if metatask in rocoto_config["tasks"]:
                     logging.info(
