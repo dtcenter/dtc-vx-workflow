@@ -19,8 +19,8 @@ from textwrap import dedent
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-     get_ensmem_info, get_vx_mask_grids_and_files, make_var_list, merge_field_configs,
-     render_metplus_confs, run_metplus, setup_logging
+     CUMULATIVE_FGS, get_ensmem_info, get_vx_mask_grids_and_files, make_var_list,
+     merge_field_configs, render_metplus_confs, run_metplus, setup_logging
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -150,7 +150,7 @@ def genensprod_or_ensemblestat(
             # The member's variables (see EnsmemInfo.get_fn_template_vars())
             **ensmem_info.get_fn_template_vars(),
         }
-        if field_group in ("APCP", "ASNOW"):
+        if field_group in CUMULATIVE_FGS:
             tmpl = str(Path(
                 cdate, ensmem, "metprd", "PcpCombine_fcst",
                 Template(vxcfg["FCST_FN_TEMPLATE_PCPCOMBINE_OUTPUT"]).safe_substitute(subvars),
@@ -166,7 +166,7 @@ def genensprod_or_ensemblestat(
     staging_dir = Path(exptdir, cdate, "stage", f"{met_filedir_name}.0")
     os.makedirs(output_dir, exist_ok=True)
 
-    if obtype in ("CCPA", "NOHRSC"):
+    if field_group in CUMULATIVE_FGS:
         vx_intvl = vx_hr_start = accum_hh
     else:
         vx_intvl = vxcfg["VX_FCST_OUTPUT_INTVL_HRS"]
@@ -204,7 +204,7 @@ def genensprod_or_ensemblestat(
                                          exclude=vxcfg.get("VX_FIELDS_EXCLUDE"))
 
     # Create the entries for forecast and variable names to pass to METplus conf file.
-    if field_group in ['APCP', 'ASNOW']:
+    if field_group in CUMULATIVE_FGS:
         fcst_level=f"A{accum_hh}"
     else:
         fcst_level="all"

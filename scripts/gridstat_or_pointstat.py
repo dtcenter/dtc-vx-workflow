@@ -19,7 +19,7 @@ from string import Template
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-    get_ensmem_info, get_vx_mask_grids_and_files, setup_logging,
+    CUMULATIVE_FGS, get_ensmem_info, get_vx_mask_grids_and_files, setup_logging,
     render_metplus_confs, make_var_list, merge_field_configs
 )
 from set_leadhrs import set_leadhrs
@@ -205,7 +205,7 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
     # the full list of lead hours for which we expect to find forecast output, then removing any
     # hours for which there is no corresponding observation data.
 
-    if obtype in ["CCPA", "NOHRSC"]:
+    if field_group in CUMULATIVE_FGS:
         vx_intvl = vx_hr_start = accum_hh
     else:
         vx_intvl = vxcfg["VX_FCST_OUTPUT_INTVL_HRS"]
@@ -240,7 +240,7 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
                                          exclude=vxcfg.get("VX_FIELDS_EXCLUDE"))
 
     # Create the entries for forecast and variable names to pass to METplus conf file.
-    if field_group in ['APCP', 'ASNOW']:
+    if field_group in CUMULATIVE_FGS:
         fcst_level=f"A{accum_hh}"
     else:
         fcst_level="all"
