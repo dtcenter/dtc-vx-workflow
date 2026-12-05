@@ -90,15 +90,10 @@ The |topdir| structure follows the standards laid out in the :term:`NCEP` Centra
    ├── parm/
    │   ├── data_locations.yml
    │   ├── metplus/
-   │   │   ├── <taskname>.conf
    │   │   ├── common.conf
-   │   │   ├── metplus_macros.jinja
-   │   │   ├── vx_mask_settings.jinja
-   │   │   ├── vx_configs/
-   │   │   │   ├── vx_config_det.obs_gdas.model_aiml.yaml
-   │   │   │   ├── vx_config_det.obs_gdas.model_gfs.yaml
-   │   │   │   ├── vx_config_det.yaml
-   │   │   │   └── vx_config_ens.yaml
+   │   │   ├── conf_templates/
+   │   │   │   ├── <Tool>.conf
+   │   │   │   └── vx_mask_settings.jinja
    │   │   └── vx_masks/
    │   │       ├── AZCA.poly
    │   │       ├── EAST_OF_ROCKIES.poly
@@ -111,7 +106,7 @@ The |topdir| structure follows the standards laid out in the :term:`NCEP` Centra
    ├── README.md
    ├── scripts/
    │   ├── ascii2nc_obs.sh*
-   │   ├── check_post_output.sh*
+   │   ├── check_for_fcst_files.py*
    │   ├── genensprod_or_ensemblestat.sh*
    │   ├── get_verif_obs.sh*
    │   ├── gridstat_or_pointstat_ensmean.sh*
