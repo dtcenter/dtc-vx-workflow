@@ -2,7 +2,10 @@
 
 from datetime import datetime, timedelta
 from textwrap import dedent
-from python_utils import print_input_args
+from python_utils import (
+    print_input_args, CUMULATIVE_FGS, get_obtype_used_by_each_fg_to_verify,
+    get_obtypes_used_in_expt
+)
 import logging
 
 
@@ -129,10 +132,8 @@ def check_temporal_consistency_cumul_fields(
             which the corresponding obs type is also available.
     """
 
-    # Set dictionary containing all field groups that consist of cumulative
-    # fields (i.e. whether or not those field groups are to be verified).  
-    # The keys are the observation types and the field groups.
-    obtype_to_fg_dict_cumul = {"CCPA": "APCP", "NOHRSC": "ASNOW"}
+    # Get the obs type used for each field group to verify.
+    obtype_used_by_each_fg_to_verify = get_obtype_used_by_each_fg_to_verify(vx_config)
 
     # Convert from datetime.timedelta objects to integers.
     one_hour = timedelta(hours=1)
@@ -143,12 +144,21 @@ def check_temporal_consistency_cumul_fields(
     # dictionary.
     fcst_obs_matched_times_all_cycles_cumul = dict()
 
-    for obtype, field_group in obtype_to_fg_dict_cumul.items():
+    # Loop over the cumulative field groups.  For each one to verify, check
+    # the temporal constraints listed in the docstring above for each of its
+    # accumulation intervals.  Remove the intervals that
+    # violate any constraint from VX_<field_group>_ACCUMS_HRS, and remove the
+    # field group from VX_FIELD_GROUPS if none of its intervals are left.  For
+    # the remaining intervals, save the times at which the forecast output and
+    # the obs match.
+    for field_group in CUMULATIVE_FGS:
 
-        # If the current cumulative field is not in the list of fields to be
-        # verified, just skip to the next field.
-        if field_group not in vx_config["VX_FIELD_GROUPS"]:
+        # If the current cumulative field group is not in the list of field
+        # groups to verify, just skip to the next one.  Otherwise, get the obs
+        # type it is verified against.
+        if field_group not in obtype_used_by_each_fg_to_verify:
             continue
+        obtype = obtype_used_by_each_fg_to_verify[field_group]
 
         # Initialize a sub-dictionary in one of the dictionaries to be returned.
         fcst_obs_matched_times_all_cycles_cumul.update({field_group: {}})
@@ -620,44 +630,31 @@ def get_obs_retrieve_times_by_day(
         = [datetime.strptime(obs_days_all_cycles[time_type][i], "%Y%m%d")
                              for i in range(len(obs_days_all_cycles[time_type]))]
 
-    # Get list of field groups to be verified.
-    vx_field_groups = vx_config['VX_FIELD_GROUPS']
+    # Get the obs type used for each field group (fg) to verify.
+    obtype_used_by_each_fg_to_verify = get_obtype_used_by_each_fg_to_verify(vx_config)
 
-    # The SFC and UPA field groups (fgs) are verified against either NDAS or
-    # GDAS obs, as specified by VX_OBTYPE_SFC_UPA.  Set the fgs of each of
-    # these two obs types accordingly.  The obs type not selected gets an
-    # empty list of fgs.
-    fgs_sfc_upa = {obtype: ['SFC', 'UPA'] if obtype == vx_config['VX_OBTYPE_SFC_UPA'] else []
-                   for obtype in ['NDAS', 'GDAS']}
-
-    # Define a list of dictionaries containing information about all the obs
-    # types that can possibly be used for verification in the workflow.  Each
+    # Define a list of dictionaries containing information about the obs types
+    # used in the experiment, in the order of get_valid_obtypes().  Each
     # dictionary in the list contains the name of the obs type, the temporal
     # nature of that obs type (i.e. whether the obs type contains cumulative
-    # or instantaneous fields), and a list of the field groups that the obs
-    # type may be used to verify.
-    obs_info \
-    = [{'obtype': 'CCPA',    'time_type': 'cumul', 'field_groups': ['APCP']},
-       {'obtype': 'NOHRSC',  'time_type': 'cumul', 'field_groups': ['ASNOW']},
-       {'obtype': 'MRMS',    'time_type': 'inst',  'field_groups': ['REFC', 'RETOP']},
-       {'obtype': 'NDAS',    'time_type': 'inst',  'field_groups': fgs_sfc_upa['NDAS']},
-       {'obtype': 'GDAS',    'time_type': 'inst',  'field_groups': fgs_sfc_upa['GDAS']},
-       {'obtype': 'AERONET', 'time_type': 'inst',  'field_groups': ['AOD']},
-       {'obtype': 'AIRNOW',  'time_type': 'inst',  'field_groups': ['PM25', 'PM10']},
-       {'obtype': 'GOESAOD', 'time_type': 'inst',  'field_groups': ['GOESAOD']},
-       {'obtype': 'GOESADP', 'time_type': 'inst',  'field_groups': ['GOESADP']},
-      ]
-
-    # For each obtype-specific dictionary in obs_info, keep only those field
-    # groups that have been requested for verification in the workflow config
-    # file.
-    for obs_dict in obs_info:
-        obs_dict['field_groups'] = [fg for fg in obs_dict['field_groups'] if fg in vx_field_groups]
-
-    # After the filtering above, some of the obtype-specific dictionaries
-    # in obs_info may end up with no field groups at all.  Remove those 
-    # dictionaries.
-    obs_info = [obs_dict for obs_dict in obs_info if obs_dict['field_groups']]
+    # or instantaneous fields), and a list of the field groups to verify
+    # against it (in the order of VX_FIELD_GROUPS).
+    obs_info = []
+    for obtype_used_in_expt in get_obtypes_used_in_expt(vx_config):
+        # Get the field groups to verify against the current obs type.
+        field_groups = [fg for fg, obtype in obtype_used_by_each_fg_to_verify.items()
+                        if obtype == obtype_used_in_expt]
+        # The fields of an obs type must be either all cumulative or all
+        # instantaneous, since the obs retrieval times are set for each obs
+        # type as a whole.
+        cumul = [fg in CUMULATIVE_FGS for fg in field_groups]
+        if any(cumul) and not all(cumul):
+            raise ValueError(
+                f"Obs type {obtype_used_in_expt} is used for field groups "
+                f"{field_groups}, of which some are cumulative and some are not")
+        obs_info.append({'obtype': obtype_used_in_expt,
+                         'time_type': 'cumul' if all(cumul) else 'inst',
+                         'field_groups': field_groups})
 
     # For convenience, define timedelta object representing a single day.
     one_day = timedelta(days=1)
