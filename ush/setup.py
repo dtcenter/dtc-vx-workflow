@@ -992,8 +992,7 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # -----------------------------------------------------------------------
     #
     if fgs_to_verify:
-        obtypes_all = ["CCPA", "NOHRSC", "MRMS", "NDAS", "GDAS", "AERONET", "AIRNOW", "GOESAOD"]
-        obs_basedir_var_names = [f"{obtype}_OBS_DIR" for obtype in obtypes_all]
+        obs_basedir_var_names = [f"{obtype}_OBS_DIR" for obtype in valid_obtypes]
         obs_basedirs_dict = {key: vx_config[key] for key in obs_basedir_var_names}
         obs_basedirs_orig = list(obs_basedirs_dict.values())
         obs_basedirs_uniq = list(set(obs_basedirs_orig))

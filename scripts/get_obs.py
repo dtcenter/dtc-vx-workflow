@@ -25,6 +25,8 @@ from select_validtime_obs import select_validtime_obs
 
 from uwtools.api.config import get_yaml_config
 
+from python_utils import get_valid_obtypes
+
 def get_obs_arcv_hr(obtype, arcv_intvl_hrs, hod):
     """
     This file defines a function that, for the given observation type, obs
@@ -1014,8 +1016,7 @@ def parse_args(argv):
         "--obtype",
         type=str,
         required=True,
-        choices=['CCPA', 'NOHRSC', 'MRMS', 'NDAS', 'GDAS', 'AERONET', 'AIRNOW',
-                 'GOESAOD', 'GOESADP'],
+        choices=get_valid_obtypes(),
         help="Observation type.",
     )
 
