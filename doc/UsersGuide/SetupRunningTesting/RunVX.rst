@@ -708,8 +708,9 @@ summer period for which ``ASNOW`` is not relevant.
 
 The ``SFC`` and ``UPA`` field groups can be verified against either :term:`NDAS` obs (the default;
 regional, covering North America) or :term:`GDAS` obs (global), as specified by
-``VX_OBTYPE_BY_FIELD_GROUP`` in the ``verification:`` section of ``config.yaml``.  ``SFC`` and ``UPA``
-must currently use the same obs type.  For example, to verify a global forecast, set:
+``VX_OBTYPE_BY_FIELD_GROUP`` in the ``verification:`` section of ``config.yaml``.  ``SFC`` and
+``UPA`` can use different obs types.  For example, to verify a global forecast against GDAS obs,
+set:
 
 .. code-block:: console
 
@@ -717,11 +718,14 @@ must currently use the same obs type.  For example, to verify a global forecast,
      SFC: 'GDAS'
      UPA: 'GDAS'
 
+Since ``VX_OBTYPE_BY_FIELD_GROUP`` is merged with its default, a field group left out of it keeps
+its default obs type; e.g. setting only ``SFC: 'GDAS'`` leaves ``UPA`` verified against NDAS obs.
+
 With GDAS obs, the ``SFC`` field group is by default verified against both land surface (ADPSFC) and
 marine surface (SFCSHP) obs.  To use only land surface obs, set ``VX_GDAS_SFC_INCLUDE_SFCSHP: false``
 in the ``verification:`` section of ``config.yaml``.
 
-Only the tasks for the selected obs type are included in the Rocoto XML.  Note that GDAS obs are
+Only the tasks for the selected obs types are included in the Rocoto XML.  Note that GDAS obs are
 available less often than NDAS obs (see ``GDAS_OBS_AVAIL_INTVL_HRS`` and ``NDAS_OBS_AVAIL_INTVL_HRS``).
 ``VX_FCST_OUTPUT_INTVL_HRS`` should be chosen so that the forecast output times line up with the
 times at which the obs are available; otherwise, the verification tasks will treat the forecast output

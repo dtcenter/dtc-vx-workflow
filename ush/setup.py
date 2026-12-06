@@ -683,18 +683,6 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # of any field group to verify.
     vx_config["VX_OBTYPE_BY_FIELD_GROUP"] = get_obtype_for_each_valid_fg(vx_config)
 
-    # The ensemble SFC and UPA verification metatasks use the same obs type
-    # for both field groups, so SFC and UPA must have the same obs type.
-    obtype_sfc = vx_config["VX_OBTYPE_BY_FIELD_GROUP"]["SFC"]
-    obtype_upa = vx_config["VX_OBTYPE_BY_FIELD_GROUP"]["UPA"]
-    if obtype_sfc != obtype_upa:
-        raise ValueError(
-            f"VX_OBTYPE_BY_FIELD_GROUP sets the obs type of SFC to "
-            f"{obtype_sfc!r} and that of UPA to {obtype_upa!r}, but SFC and UPA "
-            f"must currently use the same obs type.  Since a user config's "
-            f"VX_OBTYPE_BY_FIELD_GROUP is merged with the default, which sets "
-            f"both to 'NDAS', set both explicitly.")
-
     vx_fcst_output_intvl_hrs = vx_config["VX_FCST_OUTPUT_INTVL_HRS"]
     vx_fcst_output_intvl_dt = datetime.timedelta(hours=vx_fcst_output_intvl_hrs)
 

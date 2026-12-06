@@ -754,10 +754,12 @@ verification:
   # the same values (a unit test checks that the two match), so a config
   # with any other value is rejected.  The multi-obs-capable field groups are:
   #
-  #   * SFC (surface) and UPA (upper air): "NDAS" (NAM Data Assimilation
-  #     System prepbufr obs, regional, North America) or "GDAS" (Global
-  #     Data Assimilation System prepbufr obs, global).  SFC and UPA must
-  #     currently use the same obs type.
+  #   * SFC (surface): Surface fields may be verified against either "NDAS"
+  #     (NAM Data Assimilation System prepbufr obs, regional, North America)
+  #     or "GDAS" (Global Data Assimilation System prepbufr obs, global).
+  #
+  #   * UPA (upper air): Upper air fields may be verified against either
+  #     "NDAS" or "GDAS" obs.
   #
   # Since a user config's VX_OBTYPE_BY_FIELD_GROUP is merged with this
   # default, it only needs entries for the field groups whose obs types

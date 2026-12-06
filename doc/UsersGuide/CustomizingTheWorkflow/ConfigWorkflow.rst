@@ -426,9 +426,12 @@ General VX Parameters
    against only one may also have one, but its value must then be that obs
    type.  Any other value is rejected.  The field groups with a choice are:
 
-   * ``SFC`` (surface) and ``UPA`` (upper air): ``"NDAS"`` (:term:`NDAS`
-     prepbufr obs, regional, North America) or ``"GDAS"`` (:term:`GDAS` prepbufr
-     obs, global).  ``SFC`` and ``UPA`` must currently use the same obs type.
+   * ``SFC`` (surface): Surface fields may be verified against either
+     ``"NDAS"`` (:term:`NDAS` prepbufr obs, regional, North America) or
+     ``"GDAS"`` (:term:`GDAS` prepbufr obs, global).
+
+   * ``UPA`` (upper air): Upper air fields may be verified against either
+     ``"NDAS"`` or ``"GDAS"`` obs.
 
    Since a user config's ``VX_OBTYPE_BY_FIELD_GROUP`` is merged with the
    default, it only needs entries for the field groups whose obs types differ
