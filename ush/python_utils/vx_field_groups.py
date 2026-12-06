@@ -52,71 +52,77 @@ def get_valid_obtypes() -> list[str]:
     return valid_obtypes
 
 
-def get_obtype_setting_name_by_fg() -> dict[str, str]:
-    """Get the name of the setting in the workflow config file that selects the obs type of each
-    field group in VALID_OBTYPES_BY_VALID_FG that can be verified against more than one obs type.
-
-    Returns:
-        dict[str, str]: The setting names, with the field groups as keys.
-
-    Raises:
-        ValueError: If a field group can be verified against more than one obs type but no
-                    setting is specified for it here.
-    """
-    obtype_setting_name_by_fg = {}
-    for fg, possible_obtypes in VALID_OBTYPES_BY_VALID_FG.items():
-        if len(possible_obtypes) > 1:
-            if fg == "SFC":
-                setting_name = "VX_OBTYPE_SFC_UPA"
-            elif fg == "UPA":
-                setting_name = "VX_OBTYPE_SFC_UPA"
-            else:
-                raise ValueError(
-                    f"Field group {fg} can be verified against more than one "
-                    f"obs type ({possible_obtypes}), but the function "
-                    f"get_obtype_setting_name_by_fg() does not specify the "
-                    f"config setting that selects its obs type.  Code that does "
-                    f"so must be added there and, if not already present, the "
-                    f"setting must be created in config_defaults.yaml (with its "
-                    f"allowed values in experiment.jsonschema).")
-            obtype_setting_name_by_fg[fg] = setting_name
-    return obtype_setting_name_by_fg
-
-
-def get_obtype_used_by_each_fg_to_verify(vx_config) -> dict[str, str]:
-    """Get the obs type used for each field group to verify in the experiment.  For a field group
-    that can be verified against more than one obs type, this is the obs type selected by the
-    corresponding config setting (e.g. VX_OBTYPE_SFC_UPA); for any other field group, it is its
-    only obs type.
+def get_obtype_for_each_valid_fg(vx_config) -> dict[str, str]:
+    """Get the obs type for each valid field group, i.e. the one set for it in the
+    VX_OBTYPE_BY_FIELD_GROUP setting or, if it has no entry there, its only possible obs type.
 
     Args:
         vx_config (dict): The verification section of the experiment config.  Its
-            VX_FIELD_GROUPS setting gives the field groups to verify.
+            VX_OBTYPE_BY_FIELD_GROUP setting gives the obs types of some or all of the valid field
+            groups.  It must have an entry for each field group that can be verified against more
+            than one obs type (a multi-obs-capable field group).  It may also have entries for some
+            or all of the field groups that can be verified against only one obs type.
+
+    Returns:
+        dict[str, str]: The obs types, with the valid field groups as keys, in the order of
+            get_valid_fgs().
+
+    Raises:
+        ValueError: If VX_OBTYPE_BY_FIELD_GROUP sets an obs type that its field group can't be
+            verified against, or has no entry for a field group that can be verified against
+            more than one obs type.
+    """
+    obtype_by_fg_setting = vx_config["VX_OBTYPE_BY_FIELD_GROUP"]
+    obtype_for_each_valid_fg = {}
+    for fg, possible_obtypes in VALID_OBTYPES_BY_VALID_FG.items():
+        if fg in obtype_by_fg_setting:
+            obtype = obtype_by_fg_setting[fg]
+            if obtype not in possible_obtypes:
+                raise ValueError(
+                    f"VX_OBTYPE_BY_FIELD_GROUP sets the obs type of field group "
+                    f"{fg} to {obtype!r}, but {fg} can only be verified against "
+                    f"these obs types: {possible_obtypes}")
+        elif len(possible_obtypes) == 1:
+            obtype = possible_obtypes[0]
+        else:
+            # The field group can be verified against more than one obs type
+            # (i.e. it is a multi-obs-capable field group), but
+            # VX_OBTYPE_BY_FIELD_GROUP has no entry for it, so it is not clear
+            # which obs type to use.  Since a user config's
+            # VX_OBTYPE_BY_FIELD_GROUP is merged with the default, this
+            # happens only if config_defaults.yaml lacks a default entry for
+            # such a field group.  test_default_obtype_by_fg() in the unit
+            # tests catches this case, but the error is also raised here in
+            # case the unit tests were not run after config_defaults.yaml or
+            # VALID_OBTYPES_BY_VALID_FG was changed.
+            raise ValueError(
+                f"Field group {fg} can be verified against more than one obs "
+                f"type ({possible_obtypes}), but VX_OBTYPE_BY_FIELD_GROUP has no "
+                f"entry for it.  Its default entry must be added in "
+                f"config_defaults.yaml.")
+        obtype_for_each_valid_fg[fg] = obtype
+    return obtype_for_each_valid_fg
+
+
+def get_obtype_used_by_each_fg_to_verify(vx_config) -> dict[str, str]:
+    """Get the obs type used by each field group to verify in the experiment (see
+    get_obtype_for_each_valid_fg()).
+
+    Args:
+        vx_config (dict): The verification section of the experiment config.  Its
+            VX_FIELD_GROUPS setting gives the field groups to verify, and its
+            VX_OBTYPE_BY_FIELD_GROUP setting their obs types.
 
     Returns:
         dict[str, str]: The obs types, with the field groups to verify as keys, in the order in
-        which the field groups appear in VX_FIELD_GROUPS.
+            which the field groups appear in VX_FIELD_GROUPS.
 
     Raises:
-        ValueError: If a setting selects an obs type that its field group can't be verified
-                    against.
+        ValueError: As for get_obtype_for_each_valid_fg().
     """
     fgs_to_verify = vx_config["VX_FIELD_GROUPS"]
-    obtype_setting_name_by_fg = get_obtype_setting_name_by_fg()
-    obtype_used_by_each_fg_to_verify = {}
-    for fg in fgs_to_verify:
-        possible_obtypes = VALID_OBTYPES_BY_VALID_FG[fg]
-        if len(possible_obtypes) > 1:
-            setting_name = obtype_setting_name_by_fg[fg]
-            obtype = vx_config[setting_name]
-            if obtype not in possible_obtypes:
-                raise ValueError(
-                    f"{setting_name} is set to {obtype!r}, but field group {fg} can "
-                    f"only be verified against these obs types: {possible_obtypes}")
-            obtype_used_by_each_fg_to_verify[fg] = obtype
-        else:
-            obtype_used_by_each_fg_to_verify[fg] = possible_obtypes[0]
-    return obtype_used_by_each_fg_to_verify
+    obtype_for_each_valid_fg = get_obtype_for_each_valid_fg(vx_config)
+    return {fg: obtype_for_each_valid_fg[fg] for fg in fgs_to_verify}
 
 
 def get_obtypes_used_in_expt(vx_config) -> list[str]:

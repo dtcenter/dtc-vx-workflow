@@ -14,7 +14,9 @@ workflow:
     - parm/wflow/verify_det.yaml
 verification:
   # Verify SFC/UPA fields against GDAS (not NDAS) obs.
-  VX_OBTYPE_SFC_UPA: "GDAS"
+  VX_OBTYPE_BY_FIELD_GROUP:
+    SFC: "GDAS"
+    UPA: "GDAS"
   #
   # Base directory in which to look for obs.  If it does not exist and/or
   # does not contain the required obs, create and populate it.
