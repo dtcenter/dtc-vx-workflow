@@ -89,9 +89,9 @@ task_run_MET_Pb2nc_obs_GDAS:
 
 metatask_ASCII2nc_obs:
   var:
-    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="AOD" %}AERONET {% elif var in ["PM25", "PM10"] %}AIRNOW {% endif %}{% endfor %}'
-    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="AOD" %}&AERONET_OBS_DIR; {% elif var in ["PM25", "PM10"] %}&AIRNOW_OBS_DIR; {% endif %}{% endfor %}'
-    TASKDEP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="AOD" %}get_obs_aeronet {% elif var in ["PM25", "PM10"] %}get_obs_airnow {% endif %}{% endfor %}'
+    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
+    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }}_OBS_DIR; {% endif %}{% endfor %}'
+    TASKDEP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}get_obs_{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var]|lower }} {% endif %}{% endfor %}'
   task_run_MET_ASCII2nc_obs_#METAOBTYPE#:
     <<: *default_task_preprocessing
     attrs:

@@ -671,10 +671,10 @@ fields they include are given in :numref:`Table %s <VXFieldGroupDescsTable>`.
      - MRMS
      - Echo top
    * - SFC
-     - NDAS or GDAS (see ``VX_OBTYPE_SFC_UPA``)
+     - NDAS or GDAS (see ``VX_OBTYPE_BY_FIELD_GROUP``)
      - Various surface and near-surface fields (e.g. at the surface, 2 m, 10 m, etc)
    * - UPA
-     - NDAS or GDAS (see ``VX_OBTYPE_SFC_UPA``)
+     - NDAS or GDAS (see ``VX_OBTYPE_BY_FIELD_GROUP``)
      - Various upper-air fields (e.g. at 800 mb, 500 mb, etc)
    * - AOD
      - AERONET
@@ -707,12 +707,15 @@ associated with the :term:`NOHRSC` obs type and the ``'ASNOW'`` field group.  Us
 summer period for which ``ASNOW`` is not relevant.
 
 The ``SFC`` and ``UPA`` field groups can be verified against either :term:`NDAS` obs (the default;
-regional, covering North America) or :term:`GDAS` obs (global), as specified by ``VX_OBTYPE_SFC_UPA``
-in the ``verification:`` section of ``config.yaml``.  For example, to verify a global forecast, set:
+regional, covering North America) or :term:`GDAS` obs (global), as specified by
+``VX_OBTYPE_BY_FIELD_GROUP`` in the ``verification:`` section of ``config.yaml``.  ``SFC`` and ``UPA``
+must currently use the same obs type.  For example, to verify a global forecast, set:
 
 .. code-block:: console
 
-   VX_OBTYPE_SFC_UPA: 'GDAS'
+   VX_OBTYPE_BY_FIELD_GROUP:
+     SFC: 'GDAS'
+     UPA: 'GDAS'
 
 With GDAS obs, the ``SFC`` field group is by default verified against both land surface (ADPSFC) and
 marine surface (SFCSHP) obs.  To use only land surface obs, set ``VX_GDAS_SFC_INCLUDE_SFCSHP: false``
@@ -1017,14 +1020,14 @@ The METplus verification tasks and metatasks that are included by default in ``v
        and ``OBS_NDAS_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
        from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
        in the workflow only if ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and
-       ``VX_OBTYPE_SFC_UPA`` is ``'NDAS'``.
+       ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'NDAS'``.
 
    * - :bolditalic:`task_get_obs_gdas` (``get_obs.yaml``)
      - Checks for existence of staged :term:`GDAS` obs files at locations specified by ``GDAS_OBS_DIR``
        and ``OBS_GDAS_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
        from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
        in the workflow only if ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and
-       ``VX_OBTYPE_SFC_UPA`` is ``'GDAS'``.
+       ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'GDAS'``.
 
    * - :bolditalic:`task_get_obs_aeronet` (``get_obs.yaml``)
      - Checks for existence of staged :term:`AERONET` obs files at locations specified by ``AERONET_OBS_DIR``
@@ -1040,11 +1043,11 @@ The METplus verification tasks and metatasks that are included by default in ``v
 
    * - :bolditalic:`task_run_MET_Pb2nc_obs_NDAS` (``preprocessing.yaml``)
      - Converts NDAS obs prepbufr files to NetCDF format.  This task is included in the workflow only if
-       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_SFC_UPA`` is ``'NDAS'``.
+       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'NDAS'``.
 
    * - :bolditalic:`task_run_MET_Pb2nc_obs_GDAS` (``preprocessing.yaml``)
      - Converts GDAS obs prepbufr files to NetCDF format.  This task is included in the workflow only if
-       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_SFC_UPA`` is ``'GDAS'``.
+       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'GDAS'``.
 
    * - :bolditalic:`metatask_ASCII2nc_obs` (``preprocessing.yaml``)
      - Set of tasks that convert observations in ASCII text format to NetCDF files that can be processed by

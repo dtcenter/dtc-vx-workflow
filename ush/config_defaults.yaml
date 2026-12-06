@@ -742,30 +742,44 @@ verification:
   #
   VX_FIELD_GROUPS: [ "APCP", "REFC", "RETOP", "SFC", "UPA" ]
   #
-  # VX_OBTYPE_SFC_UPA:
-  # The type of observations to use for verifying the surface (SFC) and
-  # upper-air (UPA) field groups.  Valid values are:
+  # VX_OBTYPE_BY_FIELD_GROUP:
+  # The type of observations to use for verifying each field group.  The
+  # keys are field groups and the values obs types.  A field group that can
+  # be verified against more than one obs type (a multi-obs-capable field
+  # group) must have an entry; one that can be verified against only one (a
+  # single-obs-capable field group) may also have one, but its value must
+  # then be that obs type.  The allowed obs types of each field group are
+  # those listed for it in VALID_OBTYPES_BY_VALID_FG in
+  # ush/python_utils/vx_field_groups.py.  ush/experiment.jsonschema allows
+  # the same values (a unit test checks that the two match), so a config
+  # with any other value is rejected.  The multi-obs-capable field groups are:
   #
-  #   * "NDAS": NAM Data Assimilation System prepbufr obs (regional, North
-  #     America).
-  #   * "GDAS": Global Data Assimilation System prepbufr obs (global).
+  #   * SFC (surface) and UPA (upper air): "NDAS" (NAM Data Assimilation
+  #     System prepbufr obs, regional, North America) or "GDAS" (Global
+  #     Data Assimilation System prepbufr obs, global).  SFC and UPA must
+  #     currently use the same obs type.
   #
-  # Only the obs of the type selected here are retrieved and processed, and
-  # only they are used in the SFC and UPA verification tasks.  The interval
-  # at which each obs type is available is set by NDAS_OBS_AVAIL_INTVL_HRS
-  # and GDAS_OBS_AVAIL_INTVL_HRS, respectively.
+  # Since a user config's VX_OBTYPE_BY_FIELD_GROUP is merged with this
+  # default, it only needs entries for the field groups whose obs types
+  # differ from the ones here.  Entries for field groups not in
+  # VX_FIELD_GROUPS are allowed; they must still meet the rules above but
+  # are otherwise not used.  Only the obs of the types used are retrieved
+  # and processed.  The interval at which each obs type is available is set
+  # by <OBTYPE>_OBS_AVAIL_INTVL_HRS (e.g. NDAS_OBS_AVAIL_INTVL_HRS).
   #
-  VX_OBTYPE_SFC_UPA: "NDAS"
+  VX_OBTYPE_BY_FIELD_GROUP:
+    SFC: "NDAS"
+    UPA: "NDAS"
   #
   # VX_GDAS_SFC_INCLUDE_SFCSHP:
   # Whether to verify the surface (SFC) field group against marine surface
   # (SFCSHP: ship, buoy, and other marine platform) observations as well as
-  # land surface (ADPSFC) observations.  This applies only if
-  # VX_OBTYPE_SFC_UPA is "GDAS" (the GDAS PB2NC task keeps all message
-  # types, including SFCSHP); with NDAS obs, only ADPSFC obs are used.  If
-  # true, MET computes the statistics separately for each of the two
-  # message types, and the output file names contain "ADPSFC-SFCSHP"
-  # instead of "ADPSFC".
+  # land surface (ADPSFC) observations.  This applies only if SFC is
+  # verified against GDAS obs (see VX_OBTYPE_BY_FIELD_GROUP), since the GDAS
+  # PB2NC task keeps all message types, including SFCSHP; with NDAS obs,
+  # only ADPSFC obs are used.  If true, MET computes the statistics
+  # separately for each of the two message types, and the output file names
+  # contain "ADPSFC-SFCSHP" instead of "ADPSFC".
   #
   VX_GDAS_SFC_INCLUDE_SFCSHP: true
   #

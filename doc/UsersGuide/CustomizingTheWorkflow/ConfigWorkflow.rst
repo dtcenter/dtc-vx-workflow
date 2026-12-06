@@ -419,22 +419,33 @@ General VX Parameters
   to run verification. Valid values:
   ``"AOD"`` |``"APCP"`` | ``"ASNOW"`` | ``"GOESADP"`` | ``"GOESAOD"`` | ``"PM10"`` | ``"PM25"`` | ``"REFC"`` | ``"RETOP"`` | ``"SFC"`` | ``"UPA"``
 
-``VX_OBTYPE_SFC_UPA``: (Default: ``"NDAS"``)
-   The type of observations to use for verifying the surface (``"SFC"``) and
-   upper-air (``"UPA"``) field groups.  Only the obs of the type selected here
-   are retrieved and processed, and only they are used in the SFC and UPA
-   verification tasks.  The interval at which each obs type is available is set
-   by ``NDAS_OBS_AVAIL_INTVL_HRS`` and ``GDAS_OBS_AVAIL_INTVL_HRS``, respectively.
-   Valid values: ``"NDAS"`` | ``"GDAS"``
+``VX_OBTYPE_BY_FIELD_GROUP``: (Default: ``{SFC: "NDAS", UPA: "NDAS"}``)
+   The type of observations to use for verifying each field group.  The keys are
+   field groups and the values obs types.  A field group that can be verified
+   against more than one obs type must have an entry; one that can be verified
+   against only one may also have one, but its value must then be that obs
+   type.  Any other value is rejected.  The field groups with a choice are:
 
-   * ``"NDAS"``: :term:`NDAS` prepbufr obs (regional, North America).
-   * ``"GDAS"``: :term:`GDAS` prepbufr obs (global).
+   * ``SFC`` (surface) and ``UPA`` (upper air): ``"NDAS"`` (:term:`NDAS`
+     prepbufr obs, regional, North America) or ``"GDAS"`` (:term:`GDAS` prepbufr
+     obs, global).  ``SFC`` and ``UPA`` must currently use the same obs type.
+
+   Since a user config's ``VX_OBTYPE_BY_FIELD_GROUP`` is merged with the
+   default, it only needs entries for the field groups whose obs types differ
+   from the default ones.  Entries for field groups not in ``VX_FIELD_GROUPS``
+   are allowed; they must still meet the rules above but are otherwise not
+   used.  Only the obs of the types used are retrieved and processed.  The
+   interval at which each obs type is available is set by
+   ``<OBTYPE>_OBS_AVAIL_INTVL_HRS`` (e.g. ``NDAS_OBS_AVAIL_INTVL_HRS``).  See
+   :numref:`Table %s <VXFieldGroupDescsTable>` for the obs types of all the
+   field groups.
 
 ``VX_GDAS_SFC_INCLUDE_SFCSHP``: (Default: ``true``)
    Whether to verify the surface (``"SFC"``) field group against marine surface
    (SFCSHP: ship, buoy, and other marine platform) observations as well as land
-   surface (ADPSFC) observations.  This applies only if ``VX_OBTYPE_SFC_UPA`` is
-   ``"GDAS"``; with NDAS obs, only ADPSFC obs are used.  If ``true``, MET computes
+   surface (ADPSFC) observations.  This applies only if ``SFC`` is verified
+   against GDAS obs (see ``VX_OBTYPE_BY_FIELD_GROUP``); with NDAS obs, only
+   ADPSFC obs are used.  If ``true``, MET computes
    the statistics separately for each of the two message types, and the output
    file names contain ``ADPSFC-SFCSHP`` instead of ``ADPSFC``.
    Valid values: ``true`` | ``false``

@@ -25,6 +25,7 @@ from python_utils import (
     check_vx_mask_settings,
     find_duplicate_yaml_keys,
     find_unknown_config_keys,
+    get_obtype_for_each_valid_fg,
     get_obtypes_used_in_expt,
     get_valid_fgs,
     get_valid_obtypes,
@@ -172,6 +173,15 @@ def check_bad_settings(cfg):
     # VX_MASK has been renamed to VX_MASKS.
     if "VX_MASK" in (cfg.get("verification") or {}):
         msg+="verification:VX_MASK has been renamed to verification:VX_MASKS\n"
+    # VX_OBTYPE_SFC_UPA has been replaced by VX_OBTYPE_BY_FIELD_GROUP.
+    if "VX_OBTYPE_SFC_UPA" in (cfg.get("verification") or {}):
+        msg+="verification:VX_OBTYPE_SFC_UPA has been replaced by\n"
+        msg+="verification:VX_OBTYPE_BY_FIELD_GROUP; e.g. replace\n"
+        msg+="  VX_OBTYPE_SFC_UPA: GDAS\n"
+        msg+="with\n"
+        msg+="  VX_OBTYPE_BY_FIELD_GROUP:\n"
+        msg+="    SFC: GDAS\n"
+        msg+="    UPA: GDAS\n"
     # METPLUS_CONF has been renamed to METPLUS_PARMdir.
     if "METPLUS_CONF" in (cfg.get("user") or {}):
         msg+="user:METPLUS_CONF has been renamed to user:METPLUS_PARMdir\n"
@@ -661,6 +671,30 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # -----------------------------------------------------------------------
     #
     vx_config = expt_config["verification"]
+
+    # Complete VX_OBTYPE_BY_FIELD_GROUP so that it has an entry for every
+    # valid field group, not just the multi-obs-capable ones (those that can
+    # be verified against more than one obs type) and not just the ones to
+    # verify in this experiment.  Its existing entries are kept as they are
+    # (after being checked), and an entry is added for each field group that
+    # has none, giving it that field group's only possible obs type (see
+    # python_utils/vx_field_groups.py).  This lets the workflow YAML files,
+    # which are rendered at the end of this function, look up the obs type
+    # of any field group to verify.
+    vx_config["VX_OBTYPE_BY_FIELD_GROUP"] = get_obtype_for_each_valid_fg(vx_config)
+
+    # The ensemble SFC and UPA verification metatasks use the same obs type
+    # for both field groups, so SFC and UPA must have the same obs type.
+    obtype_sfc = vx_config["VX_OBTYPE_BY_FIELD_GROUP"]["SFC"]
+    obtype_upa = vx_config["VX_OBTYPE_BY_FIELD_GROUP"]["UPA"]
+    if obtype_sfc != obtype_upa:
+        raise ValueError(
+            f"VX_OBTYPE_BY_FIELD_GROUP sets the obs type of SFC to "
+            f"{obtype_sfc!r} and that of UPA to {obtype_upa!r}, but SFC and UPA "
+            f"must currently use the same obs type.  Since a user config's "
+            f"VX_OBTYPE_BY_FIELD_GROUP is merged with the default, which sets "
+            f"both to 'NDAS', set both explicitly.")
+
     vx_fcst_output_intvl_hrs = vx_config["VX_FCST_OUTPUT_INTVL_HRS"]
     vx_fcst_output_intvl_dt = datetime.timedelta(hours=vx_fcst_output_intvl_hrs)
 
