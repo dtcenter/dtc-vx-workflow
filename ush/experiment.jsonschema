@@ -37,10 +37,10 @@
       "properties": {
         "MACHINE": {
           "enum": [
+            "CASPER",
             "DERECHO",
             "HERA",
             "HERCULES",
-            "JET",
             "LINUX",
             "MACOS",
             "NOAACLOUD",
