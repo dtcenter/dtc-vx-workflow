@@ -53,6 +53,8 @@ The SRW App requires input files to run. These include static datasets, initial 
 
    * - Machine
      - File location
+   * - Casper
+     - /glade/work/epicufsrt/contrib/UFS_SRW_data/|data|/input_model_data
    * - Derecho
      - /glade/work/epicufsrt/contrib/UFS_SRW_data/|data|/input_model_data
    * - Gaea-C6
@@ -308,13 +310,9 @@ On platforms where Rocoto and :term:`cron` are available, users can automate res
 
 .. attention::
 
-   Cron is not available on Derecho or Gaea. On Orion/Hercules, users must be logged into the [hercules/orion]-login-1 node to use cron.
+   Cron is not available on Casper, Derecho, or Gaea. On Orion/Hercules, users must be logged into the [hercules/orion]-login-1 node to use cron.
 
 When running with GNU compilers (i.e., if the modulefile used to set up the build environment in :numref:`Section %s <BuildExecutables>` uses a GNU compiler), users must also set ``COMPILER: "gnu"`` in the ``workflow:`` section of the ``config.yaml`` file.
-
-.. note::
-
-   On ``JET``, users should add ``PARTITION_DEFAULT: xjet`` to the ``platform:`` section of the ``config.yaml`` file.
 
 For example, to run the out-of-the-box experiment on Hercules using cron to automate job submission, users can ``ssh`` to the hercules-login-1 node and add or modify variables in the ``user``, ``workflow``, ``task_get_extrn_ics``, and ``task_get_extrn_lbcs`` sections of ``config.yaml`` according to the following example (unmodified variables are not shown here): 
 
@@ -1292,7 +1290,7 @@ where ``/path/to/experiment/directory`` is changed to correspond to the user's `
 
 .. attention::
 
-   Cron is not available on Derecho or Gaea. On Orion/Hercules, users must be logged into the [hercules/orion]-login-1 node to use cron.
+   Cron is not available on Casper, Derecho, or Gaea. On Orion/Hercules, users must be logged into the [hercules/orion]-login-1 node to use cron.
 
 To check the experiment progress:
 

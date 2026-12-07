@@ -49,5 +49,5 @@ Once built, users can generate a Rocoto-based workflow that will run each task i
 
 Users can various elements of the workflow by changing settings in the config.yaml file. For example, users can modify the dates and forecast hours to verify data, the specific verification tasks to run, and observation types to verify against. More information on how to configure the workflow is available in :numref:`Section %s <UserSpecificConfig>`.
 
-The verification workflow has been tested on a variety of platforms widely used by researchers, including NOAA High-Performance Computing (HPC) systems (e.g., Hera, Gaea-C6); the National Center for Atmospheric Research (:term:`NCAR`) Derecho system; and MSU HPC systems (Orion and Hercules). Support for arbitrary UNIX and LINUX-based platforms is a future goal.
+The verification workflow has been tested on a variety of platforms widely used by researchers, including NOAA High-Performance Computing (HPC) systems (e.g., Hera, Gaea-C6); the National Center for Atmospheric Research (:term:`NCAR`) Derecho and Casper systems; and MSU HPC systems (Orion and Hercules). Support for arbitrary UNIX and LINUX-based platforms is a future goal.
 

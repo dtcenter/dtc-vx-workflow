@@ -23,7 +23,7 @@ Setting up the verification workflow
 
          module load rocoto
 
-      On Derecho, users will need to specify the location of the Rocoto modulefile:
+      On Derecho and Casper, users will need to specify the location of the Rocoto modulefile:
 
       .. code-block:: console
 
