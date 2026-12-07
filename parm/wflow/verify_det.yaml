@@ -29,10 +29,11 @@ default_task_verify_det: &default_task_verify_det
 metatask_GridStat_APCP_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
+    OBTYPE: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }} {% endif %}{% endfor %}'
   metatask_GridStat_APCP#ACCUM_HH#h_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_GridStat_vx_APCP#ACCUM_HH#h_mem#mem#:
+    task_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_mem#mem#:
       <<: *default_task_verify_det
       attrs:
         <<: *default_attrs
@@ -61,10 +62,11 @@ metatask_GridStat_APCP_all_accums_all_mems:
 metatask_GridStat_ASNOW_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
+    OBTYPE: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }} {% endif %}{% endfor %}'
   metatask_GridStat_ASNOW#ACCUM_HH#h_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_GridStat_vx_ASNOW#ACCUM_HH#h_mem#mem#:
+    task_GridStat_ASNOW#ACCUM_HH#h_vs_#OBTYPE#_mem#mem#:
       <<: *default_task_verify_det
       attrs:
         <<: *default_attrs

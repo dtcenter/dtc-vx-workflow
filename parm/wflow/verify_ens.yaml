@@ -227,7 +227,8 @@ metatask_GenEnsProd_EnsembleStat_SFC_UPA:
 metatask_GridStat_APCP_all_accums_ensmean:
   var:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  task_run_MET_GridStat_vx_APCP#ACCUM_HH#h_ensmean:
+    OBTYPE: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }} {% endif %}{% endfor %}'
+  task_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_ensmean:
     <<: *default_task_verify_ens
     attrs:
       <<: *default_ens_attrs
@@ -256,7 +257,8 @@ metatask_GridStat_APCP_all_accums_ensmean:
 metatask_GridStat_APCP_all_accums_ensprob:
   var:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  task_run_MET_GridStat_vx_APCP#ACCUM_HH#h_ensprob:
+    OBTYPE: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }} {% endif %}{% endfor %}'
+  task_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_ensprob:
     <<: *default_task_verify_ens
     attrs:
       <<: *default_ens_attrs
@@ -285,7 +287,8 @@ metatask_GridStat_APCP_all_accums_ensprob:
 metatask_GridStat_ASNOW_all_accums_ensmean:
   var:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  task_run_MET_GridStat_vx_ASNOW#ACCUM_HH#h_ensmean:
+    OBTYPE: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }} {% endif %}{% endfor %}'
+  task_GridStat_ASNOW#ACCUM_HH#h_vs_#OBTYPE#_ensmean:
     <<: *default_task_verify_ens
     attrs:
       <<: *default_ens_attrs
@@ -314,7 +317,8 @@ metatask_GridStat_ASNOW_all_accums_ensmean:
 metatask_GridStat_ASNOW_all_accums_ensprob:
   var:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  task_run_MET_GridStat_vx_ASNOW#ACCUM_HH#h_ensprob:
+    OBTYPE: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }} {% endif %}{% endfor %}'
+  task_GridStat_ASNOW#ACCUM_HH#h_vs_#OBTYPE#_ensprob:
     <<: *default_task_verify_ens
     attrs:
       <<: *default_ens_attrs
