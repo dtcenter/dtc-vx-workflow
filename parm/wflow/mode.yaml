@@ -25,7 +25,7 @@ default_task_mode: &default_task_mode
   nodes: '{{ verification_resources.execution.nodes }}:ppn=1'
   queue: '&QUEUE_DEFAULT;'
 
-task_run_RegridDataPlane_GOESAOD:
+task_RegridDataPlane_obs_GOESAOD:
 
   <<: *default_task_mode
   attrs:
@@ -42,9 +42,9 @@ task_run_RegridDataPlane_GOESAOD:
   dependency:
     taskdep:
       attrs:
-        task: 'run_MET_Point2Grid_GOESAOD'
+        task: 'Point2Grid_obs_GOESAOD'
 
-task_run_MODE_GOESAOD:
+task_MODE_GOESAOD_vs_GOESAOD:
 
   <<: *default_task_mode
   attrs:
@@ -62,4 +62,4 @@ task_run_MODE_GOESAOD:
   dependency:
     taskdep:
       attrs:
-        task: 'run_RegridDataPlane_GOESAOD'
+        task: 'RegridDataPlane_obs_GOESAOD'

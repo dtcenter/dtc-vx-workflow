@@ -26,7 +26,7 @@ default_task_preprocessing: &default_task_preprocessing
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
   queue: '&QUEUE_DEFAULT;'
 
-task_run_MET_Pb2nc_obs_NDAS:
+task_PB2NC_obs_NDAS:
   <<: *default_task_preprocessing
   attrs:
     cycledefs: cycledefs_obs_days_inst
@@ -43,26 +43,26 @@ task_run_MET_Pb2nc_obs_NDAS:
       datadep:
         value: "&NDAS_OBS_DIR;"
       #
-      # Check that the get_obs_ndas task (for the current obs day only) is
-      # complete before launching the Pb2nc task that converts that obs day's
+      # Check that the get_obs_NDAS task (for the current obs day only) is
+      # complete before launching the PB2NC task that converts that obs day's
       # NDAS prepbufr files to netcdf format.
       #
-      # Note that we do not need to check completion of ALL get_obs_ndas tasks
-      # (i.e. for all obs days) because the Pb2nc tasks are obs-day-based, i.e.
+      # Note that we do not need to check completion of ALL get_obs_NDAS tasks
+      # (i.e. for all obs days) because the PB2NC tasks are obs-day-based, i.e.
       # each such task will only operate on one day's worth of NDAS obs.  Thus,
-      # we only need the get_obs_ndas task for that day to be complete (recall
-      # that the get_obs_ndas tasks are also obs-day-based).
+      # we only need the get_obs_NDAS task for that day to be complete (recall
+      # that the get_obs_NDAS tasks are also obs-day-based).
       #
       or:
         not:
           taskvalid:
             attrs:
-              task: get_obs_ndas
+              task: get_obs_NDAS
         taskdep:
           attrs:
-            task: get_obs_ndas
+            task: get_obs_NDAS
 
-task_run_MET_Pb2nc_obs_GDAS:
+task_PB2NC_obs_GDAS:
   <<: *default_task_preprocessing
   attrs:
     cycledefs: cycledefs_obs_days_inst
@@ -82,16 +82,16 @@ task_run_MET_Pb2nc_obs_GDAS:
         not:
           taskvalid:
             attrs:
-              task: get_obs_gdas
+              task: get_obs_GDAS
         taskdep:
           attrs:
-            task: get_obs_gdas
+            task: get_obs_GDAS
 
 metatask_ASCII2nc_obs:
   var:
     METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
     METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }}_OBS_DIR; {% endif %}{% endfor %}'
-    TASKDEP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}get_obs_{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var]|lower }} {% endif %}{% endfor %}'
+    TASKDEP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}get_obs_{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
   task_run_MET_ASCII2nc_obs_#METAOBTYPE#:
     <<: *default_task_preprocessing
     attrs:
@@ -117,7 +117,7 @@ metatask_ASCII2nc_obs:
             attrs:
               task: '#TASKDEP#'
 
-task_run_MET_Point2Grid_GOESAOD:
+task_Point2Grid_obs_GOESAOD:
   <<: *default_task_preprocessing
   attrs:
     cycledefs: forecast
@@ -137,7 +137,7 @@ task_run_MET_Point2Grid_GOESAOD:
         value: '&GOESAOD_OBS_DIR;'
       datadep_adp:
         value: '&GOESADP_OBS_DIR;'
-      # Check that the flag files that indicate that the get_obs_ccpa tasks
+      # Check that the flag files that indicate that the get_obs_CCPA tasks
       # are complete are all present before launching any PcpCombine task.
       sh_goesaod_obs_available:
         attrs:
@@ -154,10 +154,10 @@ task_run_MET_Point2Grid_GOESAOD:
           "get_obs_goesadp_*_complete.txt"
           {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
 
-metatask_PcpCombine_APCP_all_accums_obs_CCPA:
+metatask_PcpCombine_obs_CCPA_all_accums:
   var:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  task_run_MET_PcpCombine_APCP#ACCUM_HH#h_obs_CCPA:
+  task_PcpCombine_obs_CCPA_APCP#ACCUM_HH#h:
     <<: *default_task_preprocessing
     attrs:
       cycledefs: forecast
@@ -177,7 +177,7 @@ metatask_PcpCombine_APCP_all_accums_obs_CCPA:
       and:
         datadep:
           value: "&CCPA_OBS_DIR;"
-        # Check that the flag files that indicate that the get_obs_ccpa tasks
+        # Check that the flag files that indicate that the get_obs_CCPA tasks
         # are complete are all present before launching any PcpCombine task.
         sh_ccpa_obs_available:
           attrs:
@@ -187,10 +187,10 @@ metatask_PcpCombine_APCP_all_accums_obs_CCPA:
             "get_obs_ccpa_*_complete.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL|join(" ") }}'
 
-metatask_PcpCombine_ASNOW_all_accums_obs_NOHRSC:
+metatask_PcpCombine_obs_NOHRSC_all_accums:
   var:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  task_run_MET_PcpCombine_ASNOW#ACCUM_HH#h_obs_NOHRSC:
+  task_PcpCombine_obs_NOHRSC_ASNOW#ACCUM_HH#h:
     <<: *default_task_preprocessing
     attrs:
       cycledefs: forecast
@@ -210,7 +210,7 @@ metatask_PcpCombine_ASNOW_all_accums_obs_NOHRSC:
       and:
         datadep:
           value: "&NOHRSC_OBS_DIR;"
-        # Check that the flag files that indicate that the get_obs_nohrsc tasks
+        # Check that the flag files that indicate that the get_obs_NOHRSC tasks
         # are complete are all present before launching any PcpCombine task.
         sh_nohrsc_obs_available:
           attrs:
@@ -234,13 +234,13 @@ metatask_check_for_fcst_files_all_mems:
       ENSMEM_INDX: '#mem#'
     walltime: "{{ verification_resources.execution.check_for_fcst_files.walltime }}"
 
-metatask_PcpCombine_APCP_all_accums_all_mems:
+metatask_PcpCombine_fcst_APCP_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  metatask_PcpCombine_APCP#ACCUM_HH#h_all_mems:
+  metatask_PcpCombine_fcst_APCP#ACCUM_HH#h_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_PcpCombine_APCP#ACCUM_HH#h_fcst_mem#mem#:
+    task_PcpCombine_fcst_APCP#ACCUM_HH#h_mem#mem#:
       <<: *default_task_preprocessing
       attrs:
         cycledefs: forecast
@@ -264,13 +264,13 @@ metatask_PcpCombine_APCP_all_accums_all_mems:
             cyclestr:
               value: '{{ workflow.WFLOW_FLAG_FILES_DIR }}/fcst_files_exist_mem#mem#_@Y@m@d@H.txt'
 
-metatask_PcpCombine_ASNOW_all_accums_all_mems:
+metatask_PcpCombine_fcst_ASNOW_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  metatask_PcpCombine_ASNOW#ACCUM_HH#h_all_mems:
+  metatask_PcpCombine_fcst_ASNOW#ACCUM_HH#h_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_PcpCombine_ASNOW#ACCUM_HH#h_fcst_mem#mem#:
+    task_PcpCombine_fcst_ASNOW#ACCUM_HH#h_mem#mem#:
       <<: *default_task_preprocessing
       attrs:
         cycledefs: forecast
@@ -300,7 +300,7 @@ metatask_PcpCombine_fcst_PM_all_mems:
   metatask_PcpCombine_fcst_#PM#_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_PcpCombine_fcst_#PM#_mem#mem#:
+    task_PcpCombine_fcst_#PM#_mem#mem#:
       <<: *default_task_preprocessing
       attrs:
         cycledefs: forecast

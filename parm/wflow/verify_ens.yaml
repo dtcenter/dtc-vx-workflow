@@ -50,7 +50,7 @@ metatask_GenEnsProd_EnsembleStat_APCP_all_accums:
     dependency:
       metataskdep_pcpcombine_fcst:
         attrs:
-          metatask: PcpCombine_APCP#ACCUM_HH#h_all_mems
+          metatask: PcpCombine_fcst_APCP#ACCUM_HH#h_all_mems
   task_run_MET_EnsembleStat_vx_APCP#ACCUM_HH#h:
     <<: *task_GenEnsProd_CCPA
     attrs:
@@ -67,7 +67,7 @@ metatask_GenEnsProd_EnsembleStat_APCP_all_accums:
       and:
         taskdep_pcpcombine_obs_ccpa: &taskdep_pcpcombine_obs_ccpa
           attrs:
-            task: run_MET_PcpCombine_APCP#ACCUM_HH#h_obs_CCPA
+            task: PcpCombine_obs_CCPA_APCP#ACCUM_HH#h
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_APCP#ACCUM_HH#h
@@ -97,7 +97,7 @@ metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums:
       and:
         metataskdep_pcpcombine_fcst:
           attrs:
-            metatask: PcpCombine_ASNOW#ACCUM_HH#h_all_mems
+            metatask: PcpCombine_fcst_ASNOW#ACCUM_HH#h_all_mems
   task_run_MET_EnsembleStat_vx_ASNOW#ACCUM_HH#h:
     <<: *task_GenEnsProd_NOHRSC
     attrs:
@@ -114,7 +114,7 @@ metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums:
       and:
         taskdep_pcpcombine_obs_nohrsc: &taskdep_pcpcombine_obs_nohrsc
           attrs:
-            task: run_MET_PcpCombine_ASNOW#ACCUM_HH#h_obs_NOHRSC
+            task: PcpCombine_obs_NOHRSC_ASNOW#ACCUM_HH#h
         taskdep_genensprod:
           attrs:
             task: run_MET_GenEnsProd_vx_ASNOW#ACCUM_HH#h

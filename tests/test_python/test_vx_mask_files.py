@@ -597,14 +597,14 @@ class TestRocotoTasksContain(unittest.TestCase):
         self.assertFalse(rocoto_tasks_contain(tasks, "task_run_c_"))
 
     def test_mode_tasks(self):
-        """The prefix that setup.py uses to find MODE tasks, "task_run_MODE_",
+        """The prefix that setup.py uses to find MODE tasks, "task_MODE_",
         matches a task in parm/wflow/mode.yaml (so this test fails if the MODE
         tasks are renamed) and none in parm/wflow/verify_det.yaml."""
         wflow_dir = TOP_DIR / "parm" / "wflow"
         mode_tasks = get_yaml_config(wflow_dir / "mode.yaml")
         det_tasks = get_yaml_config(wflow_dir / "verify_det.yaml")
-        self.assertTrue(rocoto_tasks_contain(mode_tasks, "task_run_MODE_"))
-        self.assertFalse(rocoto_tasks_contain(det_tasks, "task_run_MODE_"))
+        self.assertTrue(rocoto_tasks_contain(mode_tasks, "task_MODE_"))
+        self.assertFalse(rocoto_tasks_contain(det_tasks, "task_MODE_"))
 
 
 if __name__ == "__main__":

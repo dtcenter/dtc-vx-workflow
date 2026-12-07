@@ -53,10 +53,10 @@ metatask_GridStat_APCP_all_accums_all_mems:
         and:
           taskdep_pcpcombine_obs:
             attrs:
-              task: run_MET_PcpCombine_APCP#ACCUM_HH#h_obs_CCPA
+              task: PcpCombine_obs_CCPA_APCP#ACCUM_HH#h
           taskdep_pcpcombine_fcst:
             attrs:
-              task: run_MET_PcpCombine_APCP#ACCUM_HH#h_fcst_mem#mem#
+              task: PcpCombine_fcst_APCP#ACCUM_HH#h_mem#mem#
 
 metatask_GridStat_ASNOW_all_accums_all_mems:
   var:
@@ -85,10 +85,10 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
         and:
           taskdep_pcpcombine_obs:
             attrs:
-              task: run_MET_PcpCombine_ASNOW#ACCUM_HH#h_obs_NOHRSC
+              task: PcpCombine_obs_NOHRSC_ASNOW#ACCUM_HH#h
           taskdep_pcpcombine_fcst:
             attrs:
-              task: run_MET_PcpCombine_ASNOW#ACCUM_HH#h_fcst_mem#mem#
+              task: PcpCombine_fcst_ASNOW#ACCUM_HH#h_mem#mem#
 
 metatask_GridStat_REFC_RETOP_all_mems:
   var:
@@ -114,7 +114,7 @@ metatask_GridStat_REFC_RETOP_all_mems:
       walltime: "{{ gridstat.execution.walltime }}"
       dependency:
         and:
-          # Check that the flag files that indicate that the get_obs_mrms tasks
+          # Check that the flag files that indicate that the get_obs_MRMS tasks
           # are complete are all present before launching any PcpCombine task.
           sh_mrms_available:
             attrs:
@@ -176,7 +176,7 @@ metatask_PointStat:
             not:
               taskvalid:
                 attrs:
-                  task: 'run_MET_PcpCombine_fcst_#FIELD_GROUP#_mem#mem#'
+                  task: 'PcpCombine_fcst_#FIELD_GROUP#_mem#mem#'
             taskdep:
               attrs:
-                task: 'run_MET_PcpCombine_fcst_#FIELD_GROUP#_mem#mem#'
+                task: 'PcpCombine_fcst_#FIELD_GROUP#_mem#mem#'

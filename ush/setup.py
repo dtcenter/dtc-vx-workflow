@@ -592,7 +592,7 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # of the masks (MODE takes at most one grid and one mask file).
     check_vx_mask_settings(
         expt_config,
-        mode_tasks_in_wflow=rocoto_tasks_contain(rocoto_tasks, "task_run_MODE_"))
+        mode_tasks_in_wflow=rocoto_tasks_contain(rocoto_tasks, "task_MODE_"))
 
     def _remove_tag(tasks, tag, only_if_empty=False):
         """Remove the given XML tag from all the tasks in the workflow, or, if only_if_empty is
@@ -878,25 +878,25 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     metatasks_for_each_valid_obtype = {}
     for obtype in valid_obtypes:
         if obtype == "CCPA":
-            metatasks = ["task_get_obs_ccpa",
-                         "metatask_PcpCombine_APCP_all_accums_obs_CCPA"]
+            metatasks = ["task_get_obs_CCPA",
+                         "metatask_PcpCombine_obs_CCPA_all_accums"]
         elif obtype == "NOHRSC":
-            metatasks = ["task_get_obs_nohrsc",
-                         "metatask_PcpCombine_ASNOW_all_accums_obs_NOHRSC"]
+            metatasks = ["task_get_obs_NOHRSC",
+                         "metatask_PcpCombine_obs_NOHRSC_all_accums"]
         elif obtype == "MRMS":
-            metatasks = ["task_get_obs_mrms"]
+            metatasks = ["task_get_obs_MRMS"]
         elif obtype == "NDAS":
-            metatasks = ["task_get_obs_ndas", "task_run_MET_Pb2nc_obs_NDAS"]
+            metatasks = ["task_get_obs_NDAS", "task_PB2NC_obs_NDAS"]
         elif obtype == "GDAS":
-            metatasks = ["task_get_obs_gdas", "task_run_MET_Pb2nc_obs_GDAS"]
+            metatasks = ["task_get_obs_GDAS", "task_PB2NC_obs_GDAS"]
         elif obtype == "AERONET":
-            metatasks = ["task_get_obs_aeronet"]
+            metatasks = ["task_get_obs_AERONET"]
         elif obtype == "AIRNOW":
-            metatasks = ["task_get_obs_airnow"]
+            metatasks = ["task_get_obs_AIRNOW"]
         elif obtype == "GOESAOD":
-            metatasks = ["task_get_obs_goes_aod", "task_run_MET_Point2Grid_GOESAOD"]
+            metatasks = ["task_get_obs_GOESAOD", "task_Point2Grid_obs_GOESAOD"]
         elif obtype == "GOESADP":
-            metatasks = ["task_get_obs_goes_adp", "task_run_MET_Point2Grid_GOESAOD"]
+            metatasks = ["task_get_obs_GOESADP", "task_Point2Grid_obs_GOESAOD"]
         else:
             raise ValueError(
                 "A list of (meta)tasks has not been specified for the "
@@ -918,13 +918,13 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     metatasks_for_each_valid_fg = {}
     for fg in valid_fgs:
         if fg == "APCP":
-            metatasks = ["metatask_PcpCombine_APCP_all_accums_all_mems",
+            metatasks = ["metatask_PcpCombine_fcst_APCP_all_accums_all_mems",
                          "metatask_GridStat_APCP_all_accums_all_mems",
                          "metatask_GenEnsProd_EnsembleStat_APCP_all_accums",
                          "metatask_GridStat_APCP_all_accums_ensmean",
                          "metatask_GridStat_APCP_all_accums_ensprob"]
         elif fg == "ASNOW":
-            metatasks = ["metatask_PcpCombine_ASNOW_all_accums_all_mems",
+            metatasks = ["metatask_PcpCombine_fcst_ASNOW_all_accums_all_mems",
                          "metatask_GridStat_ASNOW_all_accums_all_mems",
                          "metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums",
                          "metatask_GridStat_ASNOW_all_accums_ensmean",
@@ -1267,10 +1267,10 @@ def rocoto_tasks_contain(rocotodict, prefix):
             return True
         # Check whether key names a metatask.  split("_", maxsplit=1) splits
         # key only at its first underscore, so e.g.
-        # "metatask_GridStat_APCP_all_mems" gives
-        # ["metatask", "GridStat_APCP_all_mems"], and [0] is "metatask".  This
-        # is the same test that clean_rocoto_dict() uses, so the two functions
-        # agree on what counts as a metatask.
+        # "metatask_check_for_fcst_files_all_mems" gives
+        # ["metatask", "check_for_fcst_files_all_mems"], and [0] is
+        # "metatask".  This is the same test that clean_rocoto_dict() uses, so
+        # the two functions agree on what counts as a metatask.
         if key.split("_", maxsplit=1)[0] == "metatask" and isinstance(value, dict) \
                 and rocoto_tasks_contain(value, prefix):
             return True

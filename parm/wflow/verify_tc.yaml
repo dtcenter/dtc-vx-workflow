@@ -24,7 +24,7 @@ default_task_tc: &default_task_tc
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
   queue: '&QUEUE_DEFAULT;'
 
-task_tcpairs:
+task_TCPairs:
   <<: *default_task_tc
   attrs:
     <<: *default_tc_attrs
@@ -43,7 +43,7 @@ task_tcpairs:
   queue: "&QUEUE_HPSS;"
   walltime: "{{ tcpairs.execution.walltime }}"
 
-task_tcstat:
+task_TCStat:
   <<: *default_task_tc
   attrs:
     <<: *default_tc_attrs
@@ -61,9 +61,9 @@ task_tcstat:
   dependency:
     taskdep:
       attrs:
-        task: tcpairs
+        task: TCPairs
 
-task_tcrmw:
+task_TCRMW:
   <<: *default_task_tc
   attrs:
     <<: *default_tc_attrs
@@ -81,5 +81,5 @@ task_tcrmw:
   dependency:
     taskdep:
       attrs:
-        task: tcstat
+        task: TCStat
 
