@@ -905,6 +905,36 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     #
     # -----------------------------------------------------------------------
     #
+    # Make sure that the base obs directory is set for each obs type that has
+    # field groups to verify.  If it is empty (e.g. because a test config sets
+    # GDAS_OBS_DIR to platform.TEST_GDAS_OBS_DIR and the machine file does not
+    # set the latter), the obs directory variable of the verification
+    # metatasks (METAOBS_DIR) has fewer items than their other variables, so
+    # rocoto rejects the whole workflow with the error "<var> tags do not
+    # contain the same number of items!" and runs no tasks at all.
+    #
+    # -----------------------------------------------------------------------
+    #
+    empty_obs_dirs = []
+    for obtype, field_groups_crnt_obtype in vx_field_groups_all_by_obtype.items():
+        obs_dir_var_name = f"{obtype}_OBS_DIR"
+        if set(vx_field_groups) & set(field_groups_crnt_obtype) \
+        and obs_dir_var_name in vx_config \
+        and not str(vx_config[obs_dir_var_name] or "").strip():
+            field_groups = sorted(set(vx_field_groups) & set(field_groups_crnt_obtype))
+            empty_obs_dirs.append(
+                f"verification.{obs_dir_var_name} (needed to verify field group(s) "
+                f"{', '.join(field_groups)} against {obtype} obs)")
+    if empty_obs_dirs:
+        msg = "The following obs directories are empty, but must be set:\n  " \
+              + "\n  ".join(empty_obs_dirs) \
+              + "\nIf a directory is set to a platform setting (e.g. " \
+              + "platform.TEST_GDAS_OBS_DIR), make sure that the machine file sets it."
+        logging.error(msg)
+        raise ValueError(msg)
+    #
+    # -----------------------------------------------------------------------
+    #
     # If there are at least some field groups to verify, then make sure that
     # the base directories in which retrieved obs files will be placed are
     # distinct for the different obs types.
