@@ -21,6 +21,9 @@ def main():
 
     setup_repo_dir(args, workflow_repo_dir)
 
+    if args.conda_loc:
+        write_conda_loc(args.conda_loc, workflow_repo_dir)
+
     # create directory for test output
     # get explicit commit if specified, otherwise get latest commit
     if args.commit:
@@ -70,7 +73,29 @@ def read_args() -> argparse.Namespace:
     parser.add_argument("-t", "--tests", type=str, nargs="*",default=["all"],
                         help="Defines tests to run (default: all)."
                              " Matches format expected by run_we2e_tests.py script.")
+    parser.add_argument("-p", "--procs", type=int, default=1,
+                        help="Number of parallel processes run_we2e_tests.py uses to update the"
+                             " experiments (calls to rocotorun) (default: 1)."
+                             " Passed to the --procs argument of run_we2e_tests.py.")
+    parser.add_argument("--conda_loc",
+                        help="Path to an existing conda installation (a directory containing"
+                             " etc/profile.d/conda.sh) for the tests to use, instead of"
+                             " setup_conda.sh building a new one in the cloned repository."
+                             " It is written to the conda_loc file in the cloned repository."
+                             " If that installation already has the vx_workflow environment,"
+                             " the environment is used as is, not updated from the"
+                             " environment.yml of the branch being tested.")
     args = parser.parse_args()
+
+    if args.procs < 1:
+        print("ERROR: --procs must be at least 1")
+        sys.exit(1)
+
+    if args.conda_loc:
+        args.conda_loc = Path(args.conda_loc).resolve()
+        if not (args.conda_loc / "etc" / "profile.d" / "conda.sh").is_file():
+            print(f"ERROR: Not a conda installation (no etc/profile.d/conda.sh): {args.conda_loc}")
+            sys.exit(1)
 
     # if baseline is requested, set branch and commit to baseline values and unset pr arg
 
@@ -126,6 +151,13 @@ def setup_repo_dir(args: argparse.Namespace, workflow_repo_dir: Path):
     elif args.branch:
         run_command(f"git -C {workflow_repo_dir} pull origin {args.branch}")
 
+def write_conda_loc(conda_loc: Path, workflow_repo_dir: Path):
+    """Write the conda_loc file in the cloned repository so that setup_conda.sh uses the
+    conda installation at conda_loc instead of building a new one."""
+    conda_loc_file = workflow_repo_dir / "conda_loc"
+    print(f"Writing {conda_loc_file} to use conda installation: {conda_loc}")
+    conda_loc_file.write_text(f"{conda_loc}\n")
+
 def launch_tests(args: argparse.Namespace, workflow_repo_dir: Path, output_path: Path):
     pretty_list = "\n".join(str(x) for x in args.tests)
     print(f"Running WE2E tests in {Path(output_path.parent.name) / output_path.name}\n{pretty_list}")
@@ -140,6 +172,7 @@ def launch_tests(args: argparse.Namespace, workflow_repo_dir: Path, output_path:
         f"source {workflow_repo_dir}/setup_conda.sh --non-interactive &&"
         f" {test_script} --account {args.account} --machine {args.machine}"
         f" --tests {' '.join(args.tests)} --expt_basedir {output_path}"
+        f" --procs {args.procs}"
     )
     nohup_log = output_path / "nohup.out"
 
