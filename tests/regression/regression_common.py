@@ -6,3 +6,6 @@ WORKFLOW_REPO = "dtcenter/dtc-vx-workflow"
 
 # string used in diff results to indicate a test was not run
 NOT_RUN = "NOT RUN"
+
+# branch whose latest commit is the regression baseline (see update_baseline.py)
+BASELINE_BRANCH = "develop"

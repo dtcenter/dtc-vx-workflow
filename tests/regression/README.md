@@ -42,7 +42,7 @@ Follow the instructions under the **Generating/Updating the Baseline Output** se
 
 ## Running the Tests
 
-Tests can be run for a branch, pull request, or a specific commit, e.g. the baseline commit.
+Tests can be run for a branch, pull request, or a specific commit.
 The `run_regression.py` script will submit a workflow for each end-to-end test case.
 In the **{regression_dir}** directory,
 a directory will be created named after the branch or pull request. 
@@ -75,34 +75,50 @@ Run `tail -f` on it to see the progress of the tests.
 
 ### Generating/Updating the Baseline Output
 
-Calling the `run_regression.py` script with the `--baseline` argument will
-run the end-to-end tests for the baseline commit and create a symbolic link
-named **output.baseline** in the regression directory.
-The baseline commit is stored in the `regression_baseline.py` file in the
-**BASELINE_COMMIT** variable.
+The baseline is the output of the regression tests for the latest commit on the develop branch.
+The **output.baseline** symbolic link in the regression directory points at it, e.g. `output.baseline -> develop/output.58b25e7`.
+The baseline is current when that commit is the top of develop.
 
-To update the baseline version, note the first 7 characters of the latest
-commit on the develop branch after the changes that modify the output
-have been merged.
-Open the `regression_baseline.py` file and modify the value of the
-**BASELINE_COMMIT** variable to the new commit hash.
-**Be sure to commit the change to the develop branch of `dtc-vx-workflow`.**
-If the output from the baseline commit has already been generated locally,
-the script will skip the tests and update the symbolic link to the baseline commit.
+The `update_baseline.py` script keeps the baseline current. Each call does one step and exits:
+
+1. Asks GitHub for the commit at the top of develop.
+2. If **output.baseline** already points at the output for that commit, does nothing.
+3. If there is no test run of that commit yet, launches one with `run_regression.py` (in **{regression_dir}/develop/output.XXXXXXX**).
+4. If a run is in progress, checks whether it has finished. When it has, and every experiment is COMPLETE, it points **output.baseline** at the new output. If any experiment failed, or the run stalled (no log or monitor file updates for `--stall_hours`) or timed out (`--timeout_hours` after launch), the old baseline is kept and the failure is recorded, so the same commit is not run again on the next call.
+
+If develop moves while a run is in progress, the run is followed to the end (and promoted if it passes) before the new top of develop is run.
+
+The exit status says whether the baseline is current, so that a script that tests pull requests can wait for it:
+**0** the baseline is current, **1** error, **2** the baseline is not current (a run is in progress or failed).
+
+The state of the current run and any failed commits is kept in **{regression_dir}/baseline_state.json**, and everything is logged to **{regression_dir}/logs/update_baseline.log**.
+Only events (a run launched, a new baseline, a failure) are printed, so when run from cron, mail is only sent when something happens.
+
+#### Running from cron
+
+Run the script from a clone of `dtc-vx-workflow` that is used only for this purpose, not from one of the clones in the regression directory, so that the commits being tested don't change the script that tests them.
+For example, to check every hour:
 
 ```
-account=dtc
-
-machine=ursa
-regression_dir=/scratch3/BMC/dtc/dtc-vx-workflow_testing
-
-cd dtc-vx-workflow
-python3 ./tests/regression/run_regression.py \
-  --baseline \
-  --account ${account} \
-  --machine ${machine} \
-  --regression_dir ${regression_dir}
+MAILTO=<your email>
+0 * * * * bash -lc '/path/to/dtc-vx-workflow/tests/regression/update_baseline.py --account dtc --machine ursa --regression_dir /scratch3/BMC/dtc/dtc-vx-workflow_testing --procs 8 --clone_https'
 ```
+
+`bash -lc` gives the job a login environment (cron's own is nearly empty), and `--clone_https` is needed because cron has no ssh agent.
+Add `--conda_loc` to use an existing conda installation (see **Using an Existing Conda Installation** below).
+
+#### Running by hand
+
+The same command can be run by hand at any time; add `--dry_run` to see what it would do without launching or promoting anything.
+
+If a baseline run fails because of a known problem, accept it anyway with:
+
+```
+./tests/regression/update_baseline.py --regression_dir ${regression_dir} --promote ${regression_dir}/develop/output.XXXXXXX
+```
+
+`--promote` is also the way to set up the first baseline on a new machine from an existing run.
+To run a failed commit again, add `--retry`.
 
 ### Running on a Branch
 

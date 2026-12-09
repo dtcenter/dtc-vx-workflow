@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""
+Keep the regression baseline in step with the top of the develop branch.
+
+Meant to be run regularly from cron, but can also be run by hand. Each call does one step and exits:
+
+  1. Ask GitHub for the commit at the top of develop (git ls-remote, no clone needed).
+  2. If output.baseline in the regression directory already points at that commit, do nothing.
+  3. If no test run of that commit exists, launch one with run_regression.py.
+  4. If a run is in progress, check whether it has finished. When it has, and every experiment
+     is COMPLETE, point output.baseline at it. If any experiment failed, or the run stalled or
+     timed out, leave the old baseline in place and record the failure so the same commit is not
+     run again (use --retry to run it again).
+
+The exit status tells a calling script whether the baseline is current, so that further regression
+testing (e.g. of pull requests) can wait for it:
+
+  0  output.baseline is the top of develop
+  1  error
+  2  the baseline is not current (a run is in progress, the last run failed, or another instance
+     holds the lock)
+
+Everything is logged to {regression_dir}/logs/update_baseline.log. Only events worth knowing
+about (a run launched, a new baseline, a failure) are printed to standard output, so cron mails
+nothing when nothing has changed.
+"""
+
+import argparse
+import fcntl
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BRANCH
+
+EXIT_CURRENT = 0
+EXIT_ERROR = 1
+EXIT_NOT_CURRENT = 2
+
+BASELINE_LINK = "output.baseline"
+STATE_FILE = "baseline_state.json"
+LOCK_FILE = ".update_baseline.lock"
+
+# Log level for messages that are also printed to standard output (and so mailed by cron)
+NOTICE = 25
+logging.addLevelName(NOTICE, "NOTICE")
+
+# Final message logged by monitor_jobs.py when every experiment has finished
+FINISHED_RE = re.compile(r"All \d+ experiments finished")
+# Lines of a WE2E monitor file: experiment names at column 0, experiment status indented 2 spaces
+EXPT_RE = re.compile(r"^([^\s#][^:]*):\s*$")
+EXPT_STATUS_RE = re.compile(r"^  status:\s*(\S+)")
+
+
+def main():
+    args = read_args()
+    regression_dir = Path(args.regression_dir)
+    if not regression_dir.is_dir():
+        print(f"ERROR: Regression directory does not exist: {regression_dir}")
+        return EXIT_ERROR
+
+    setup_logging(regression_dir)
+
+    # Make sure only one instance runs at a time, in case a cron call runs long
+    lock = open(regression_dir / LOCK_FILE, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        logging.info("Another instance holds the lock; exiting")
+        return EXIT_NOT_CURRENT
+
+    try:
+        return run(args, regression_dir)
+    except Exception:
+        logging.exception("Unexpected error")
+        return EXIT_ERROR
+
+
+def run(args, regression_dir: Path) -> int:
+    state = load_state(regression_dir)
+
+    if args.promote:
+        return manual_promote(Path(args.promote), regression_dir, state)
+
+    develop_sha = get_remote_head(args.clone_https)
+    baseline_sha = get_baseline_commit(regression_dir)
+    logging.info(f"Top of {BASELINE_BRANCH}: {develop_sha}; baseline: {baseline_sha or 'none'}")
+
+    candidate = state.get("candidate")
+
+    # A run that is already under way is followed to the end before anything else is launched,
+    # even if develop has moved on since: the result is still newer than the current baseline.
+    if candidate:
+        finished = check_candidate(args, regression_dir, state, candidate)
+        if not finished:
+            return EXIT_NOT_CURRENT
+        baseline_sha = get_baseline_commit(regression_dir)
+
+    if baseline_sha and develop_sha.startswith(baseline_sha):
+        logging.info("Baseline is current")
+        return EXIT_CURRENT
+
+    failed = state.setdefault("failed", {})
+    if develop_sha in failed and not args.retry:
+        logging.info(f"Run of {develop_sha[:7]} failed earlier ({failed[develop_sha]}); not rerunning."
+                     " Use --retry to run it again")
+        return EXIT_NOT_CURRENT
+    failed.pop(develop_sha, None)
+
+    launch(args, regression_dir, state, develop_sha)
+    return EXIT_NOT_CURRENT
+
+
+def read_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=f"Run the regression tests for the top of {BASELINE_BRANCH} and update"
+                    f" {BASELINE_LINK} when they succeed. See the module docstring for exit statuses.")
+    parser.add_argument("--account", help="Account to run jobs (required to launch a run)")
+    parser.add_argument("--machine", help="Machine to run jobs (required to launch a run)")
+    parser.add_argument("--regression_dir", default=DEFAULT_REGRESSION_DIR,
+                        help=f"Directory to run regression tests (default: {DEFAULT_REGRESSION_DIR})")
+    parser.add_argument("--clone_https", action="store_true",
+                        help="Clone and query GitHub via https instead of ssh (use from cron, which"
+                             " has no ssh agent)")
+    parser.add_argument("-p", "--procs", type=int, default=1,
+                        help="Passed to run_regression.py --procs (default: 1)")
+    parser.add_argument("--conda_loc", help="Passed to run_regression.py --conda_loc")
+    parser.add_argument("--stall_hours", type=float, default=4.0,
+                        help="Give up on a run whose log and monitor files have not changed for this"
+                             " many hours (default: 4)")
+    parser.add_argument("--timeout_hours", type=float, default=24.0,
+                        help="Give up on a run that has not finished this many hours after it was"
+                             " launched (default: 24)")
+    parser.add_argument("--retry", action="store_true",
+                        help="Run the top of develop again even if an earlier run of it failed")
+    parser.add_argument("--promote", metavar="OUTPUT_DIR",
+                        help=f"Point {BASELINE_LINK} at this output directory now, without checking"
+                             " its results, and exit. For bootstrapping a new machine or accepting a"
+                             " run with known failures.")
+    parser.add_argument("--dry_run", action="store_true",
+                        help="Report what would be done without launching or promoting anything")
+    args = parser.parse_args()
+
+    if not args.promote and not args.dry_run and not (args.account and args.machine):
+        parser.error("--account and --machine are required unless --promote or --dry_run is given")
+
+    return args
+
+
+def setup_logging(regression_dir: Path):
+    log_dir = regression_dir / "logs"
+    log_dir.mkdir(exist_ok=True)
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+
+    file_handler = logging.FileHandler(log_dir / "update_baseline.log")
+    file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    root.addHandler(file_handler)
+
+    stdout_handler = logging.StreamHandler(sys.stdout)
+    stdout_handler.setLevel(NOTICE)
+    stdout_handler.setFormatter(logging.Formatter("%(message)s"))
+    root.addHandler(stdout_handler)
+
+
+def load_state(regression_dir: Path) -> dict:
+    state_file = regression_dir / STATE_FILE
+    if state_file.is_file():
+        return json.loads(state_file.read_text())
+    return {}
+
+
+def save_state(regression_dir: Path, state: dict):
+    # Write to a temporary file and rename, so an interrupted write never leaves a corrupt file
+    state_file = regression_dir / STATE_FILE
+    tmp_file = state_file.with_suffix(".tmp")
+    tmp_file.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp_file, state_file)
+
+
+def get_remote_head(clone_https: bool) -> str:
+    repo = f"https://github.com/{WORKFLOW_REPO}" if clone_https else f"git@github.com:{WORKFLOW_REPO}"
+    result = subprocess.run(["git", "ls-remote", repo, f"refs/heads/{BASELINE_BRANCH}"],
+                            capture_output=True, text=True, timeout=120)
+    if result.returncode != 0 or not result.stdout.strip():
+        raise RuntimeError(f"git ls-remote {repo} failed: {result.stderr.strip()}")
+    return result.stdout.split()[0]
+
+
+def get_baseline_commit(regression_dir: Path):
+    """Return the (abbreviated) commit that output.baseline points at, from the name of the
+    output.<commit> directory it links to, or None if there is no baseline."""
+    link = regression_dir / BASELINE_LINK
+    if not link.exists():
+        return None
+    # Read only the link itself: what it points at may also be a link
+    name = Path(os.readlink(link)).name
+    if not name.startswith("output."):
+        logging.warning(f"{link} points at {os.readlink(link)}, which is not an output.<commit> directory")
+        return None
+    return name[len("output."):]
+
+
+def launch(args, regression_dir: Path, state: dict, sha: str):
+    short_sha = sha[:7]
+    output_dir = regression_dir / BASELINE_BRANCH / f"output.{short_sha}"
+
+    if output_dir.exists():
+        # Probably a run launched by hand; follow it rather than refusing to do anything
+        logging.log(NOTICE, f"Found an existing run of {BASELINE_BRANCH} {short_sha}: {output_dir};"
+                            " following it as the baseline candidate")
+    else:
+        cmd = [sys.executable, str(Path(__file__).resolve().parent / "run_regression.py"),
+               "--branch", BASELINE_BRANCH, "--commit", short_sha,
+               "--account", str(args.account), "--machine", str(args.machine),
+               "--regression_dir", str(regression_dir), "--procs", str(args.procs)]
+        if args.clone_https:
+            cmd.append("--clone_https")
+        if args.conda_loc:
+            cmd += ["--conda_loc", args.conda_loc]
+
+        if args.dry_run:
+            logging.log(NOTICE, f"DRY RUN: would launch: {' '.join(cmd)}")
+            return
+
+        logging.info(f"Running: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        logging.info(f"run_regression.py output:\n{result.stdout}{result.stderr}")
+        if result.returncode != 0 or not output_dir.is_dir():
+            raise RuntimeError(f"run_regression.py failed (exit {result.returncode}); see the log")
+        logging.log(NOTICE, f"Launched regression tests of {BASELINE_BRANCH} {short_sha} for a new"
+                            f" baseline: {output_dir}")
+
+    if args.dry_run:
+        return
+    state["candidate"] = {
+        "commit": sha,
+        "output_dir": str(output_dir),
+        "launched": datetime.now().isoformat(timespec="seconds"),
+    }
+    save_state(regression_dir, state)
+
+
+def check_candidate(args, regression_dir: Path, state: dict, candidate: dict) -> bool:
+    """Check on the baseline candidate run. Return True once it is resolved (promoted or failed),
+    False while it is still running."""
+    output_dir = Path(candidate["output_dir"])
+    short_sha = candidate["commit"][:7]
+    status, detail = evaluate_run(output_dir, candidate["launched"],
+                                  args.stall_hours, args.timeout_hours)
+    logging.info(f"Candidate {short_sha} ({output_dir}): {status} {detail}")
+
+    if status == "RUNNING":
+        return False
+
+    if args.dry_run:
+        logging.log(NOTICE, f"DRY RUN: candidate {short_sha} is {status} {detail}; would"
+                            f" {'promote it' if status == 'PASSED' else 'record the failure'}")
+        return False
+
+    if status == "PASSED":
+        promote(output_dir, regression_dir)
+        logging.log(NOTICE, f"New baseline: {BASELINE_BRANCH} {short_sha} ({output_dir}). {detail}")
+    else:
+        state.setdefault("failed", {})[candidate["commit"]] = f"{status}: {detail}"
+        logging.log(NOTICE, f"Regression tests of {BASELINE_BRANCH} {short_sha} {status}: {detail}\n"
+                            f"Keeping the current baseline. Output: {output_dir}\n"
+                            "To accept this run anyway: update_baseline.py --promote"
+                            f" {output_dir}\n"
+                            "To run it again: update_baseline.py --retry ...")
+    state.pop("candidate")
+    save_state(regression_dir, state)
+    return True
+
+
+def evaluate_run(output_dir: Path, launched: str, stall_hours: float, timeout_hours: float):
+    """Return (status, detail) for a test run, where status is RUNNING, PASSED, FAILED, STALLED
+    or TIMED_OUT."""
+    log_file = output_dir / "log.run_WE2E_tests"
+    monitor_files = sorted(output_dir.glob("WE2E_tests_*.yaml"), key=lambda f: f.stat().st_mtime)
+
+    finished = log_file.is_file() and FINISHED_RE.search(tail(log_file))
+    if finished:
+        if not monitor_files:
+            return "FAILED", "no WE2E_tests_*.yaml monitor file found"
+        statuses = read_expt_statuses(monitor_files[-1])
+        bad = sorted(f"{expt} ({status})" for expt, status in statuses.items() if status != "COMPLETE")
+        if not statuses:
+            return "FAILED", f"no experiments found in {monitor_files[-1].name}"
+        if bad:
+            return "FAILED", f"{len(bad)} of {len(statuses)} experiments did not complete: {', '.join(bad)}"
+        return "PASSED", f"All {len(statuses)} experiments completed."
+
+    now = time.time()
+    hours_running = (now - datetime.fromisoformat(launched).timestamp()) / 3600
+    if hours_running > timeout_hours:
+        return "TIMED_OUT", (f"not finished {hours_running:.1f} hours after launch; the test"
+                             " script may still be running and may need to be stopped by hand")
+
+    # run_we2e_tests.py rewrites the monitor file on every pass, so if nothing has been written
+    # for a long time the script has probably died (e.g. the login node was rebooted)
+    activity = [f for f in [log_file, output_dir / "nohup.out", *monitor_files] if f.is_file()]
+    last_write = max((f.stat().st_mtime for f in activity), default=0)
+    if last_write:
+        hours_quiet = (now - last_write) / 3600
+    else:
+        hours_quiet = hours_running
+    if hours_quiet > stall_hours:
+        return "STALLED", (f"no log or monitor file updates for {hours_quiet:.1f} hours;"
+                           f" check {output_dir / 'nohup.out'}")
+
+    return "RUNNING", f"({hours_running:.1f} hours since launch)"
+
+
+def read_expt_statuses(monitor_file: Path) -> dict:
+    """Read the status of each experiment from a WE2E monitor file. A line-based reader is used
+    instead of a YAML parser so this script needs nothing beyond the standard library."""
+    statuses = {}
+    expt = None
+    for line in monitor_file.read_text().splitlines():
+        match = EXPT_RE.match(line)
+        if match:
+            expt = match.group(1)
+            continue
+        match = EXPT_STATUS_RE.match(line)
+        if match and expt:
+            # Drop the _YYYYMMDDHHMMSS suffix that run_we2e_tests.py adds to experiment names
+            statuses[re.sub(r"_\d{14}$", "", expt)] = match.group(1)
+    return statuses
+
+
+def tail(path: Path, nbytes: int = 65536) -> str:
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - nbytes))
+        return f.read().decode(errors="replace")
+
+
+def promote(output_dir: Path, regression_dir: Path):
+    """Point output.baseline at output_dir, replacing the link in one step so that a diff
+    starting at the same moment never finds it missing."""
+    link = regression_dir / BASELINE_LINK
+    if link.exists() and not link.is_symlink():
+        raise RuntimeError(f"{link} exists and is not a symbolic link; not replacing it")
+    # Use a relative link when the output is inside the regression directory, so that the
+    # directory can be moved or reached through a different mount path
+    output_dir = output_dir.absolute()
+    try:
+        target = output_dir.relative_to(regression_dir.absolute())
+    except ValueError:
+        target = output_dir
+    tmp_link = regression_dir / f".{BASELINE_LINK}.tmp"
+    if tmp_link.is_symlink():
+        tmp_link.unlink()
+    tmp_link.symlink_to(target, target_is_directory=True)
+    os.replace(tmp_link, link)
+    logging.info(f"{link} -> {target}")
+
+
+def manual_promote(output_dir: Path, regression_dir: Path, state: dict) -> int:
+    if not output_dir.is_dir() or not output_dir.name.startswith("output."):
+        logging.error(f"Not an output.<commit> directory: {output_dir}")
+        return EXIT_ERROR
+    promote(output_dir, regression_dir)
+    logging.log(NOTICE, f"New baseline (promoted by hand): {output_dir}")
+    candidate = state.get("candidate")
+    if candidate and Path(candidate["output_dir"]).absolute() == output_dir.absolute():
+        state.pop("candidate")
+    save_state(regression_dir, state)
+    return EXIT_CURRENT
+
+
+if __name__ == "__main__":
+    sys.exit(main())
