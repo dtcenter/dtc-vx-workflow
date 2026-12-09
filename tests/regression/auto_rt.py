@@ -118,17 +118,18 @@ def poll_github(args, github, regression_dir: Path, pr_root: Path) -> bool:
     token, which is reported (and so mailed by cron) on every call until it is fixed."""
     try:
         numbers = labeled_prs(github, args.label)
+        warn_if_token_expiring(github)
+        for number in numbers:
+            try:
+                enqueue(args, github, pr_root, number)
+            except TokenError:
+                raise
+            except Exception:
+                logging.exception(f"Could not queue PR #{number}")
     except TokenError as e:
         logging.log(NOTICE, f"ERROR: {e}\nPR testing is on hold until this is fixed; the baseline is"
                             " still kept current. See \"GitHub token\" in tests/regression/README.md.")
         return False
-    warn_if_token_expiring(github)
-
-    for number in numbers:
-        try:
-            enqueue(args, github, pr_root, number)
-        except Exception:
-            logging.exception(f"Could not queue PR #{number}")
     return True
 
 
@@ -223,8 +224,13 @@ class GitHub:
         return self._request(method, path, data)
 
     def comment(self, number, body):
-        self.change("POST", f"/repos/{WORKFLOW_REPO}/issues/{number}/comments", {"body": body},
-                    what=f"comment on PR #{number}: {body}")
+        """Comment on a PR. A comment is only for information, so failing to post one is
+        reported but does not stop anything."""
+        try:
+            self.change("POST", f"/repos/{WORKFLOW_REPO}/issues/{number}/comments", {"body": body},
+                        what=f"comment on PR #{number}: {body}")
+        except Exception as e:
+            logging.log(NOTICE, f"ERROR: Could not comment on PR #{number}: {e}\nThe comment was: {body}")
 
     def _request(self, method, path, data=None):
         body = json.dumps(data).encode() if data is not None else None
@@ -248,6 +254,11 @@ class GitHub:
             if e.code == 401:
                 raise TokenError("GitHub rejected the token (HTTP 401); it has probably expired or"
                                  f" been revoked. GitHub said: {detail}") from None
+            if e.code == 403 and "not accessible by personal access token" in detail:
+                raise TokenError(f"The token is not allowed to {method} {path} (HTTP 403). It may"
+                                 " still be awaiting approval by an organization owner, or lack the"
+                                 " \"Pull requests: Read and write\" permission."
+                                 f" GitHub said: {detail}") from None
             raise RuntimeError(f"GitHub API {method} {path} failed: HTTP {e.code}: {detail}") from None
         return json.loads(text) if text else None
 
@@ -264,40 +275,41 @@ def labeled_prs(github, label) -> list:
 def enqueue(args, github, pr_root: Path, number: int):
     pr = github.get(f"/repos/{WORKFLOW_REPO}/pulls/{number}")
     head = pr["head"]["sha"]
-    pr_dir = pr_root / f"pr_{number}"
 
-    # If the same commit is already waiting, an earlier call queued it but could not remove the
-    # label; don't queue it twice
-    waiting = [d for d in test_dirs(pr_dir) if test_state(d) == "QUEUED" and read_info(d)["head_sha"] == head]
-    if waiting:
-        logging.info(f"PR #{number} {head[:7]} is already queued in {waiting[0]}")
-    else:
-        test_dir = new_test_dir(pr_dir, head)
-        info = {
-            "pr": number,
-            "head_sha": head,
-            "head_label": pr["head"]["label"],
-            "title": pr["title"],
-            # to the microsecond, since this orders the queue
-            "queued": datetime.now().isoformat(),
-        }
-        if args.dry_run:
-            logging.log(NOTICE, f"DRY RUN: would queue PR #{number} {head[:7]} in {test_dir}")
-        else:
-            test_dir.mkdir(parents=True)
-            write_json(test_dir / INFO_FILE, info)
-            logging.log(NOTICE, f"Queued PR #{number} {head[:7]} ({pr['title']}) in {test_dir}")
-
+    # Remove the label before queueing, and queue only if that worked: a label that stays on
+    # would queue the PR again on every call
     label = urllib.parse.quote(args.label, safe="")
     github.change("DELETE", f"/repos/{WORKFLOW_REPO}/issues/{number}/labels/{label}",
                   what=f"remove the {args.label} label from PR #{number}")
 
-    if not waiting:
-        ahead = len([d for d in all_tests(pr_root) if test_state(d) in ("QUEUED", "LAUNCHED")]) - 1
-        github.comment(number,
-            f"Regression tests of {head[:7]} are queued on {args.machine} ({max(ahead, 0)} test run(s)"
-            " ahead of this one). Pushing new commits before the tests start cancels this request;"
-            f" re-apply the `{args.label}` label to test the new commits.")
+    # Labeling a commit that is already waiting to be tested doesn't queue it again
+    pr_dir = pr_root / f"pr_{number}"
+    waiting = [d for d in test_dirs(pr_dir) if test_state(d) == "QUEUED" and read_info(d)["head_sha"] == head]
+    if waiting:
+        logging.info(f"PR #{number} {head[:7]} is already queued in {waiting[0]}")
+        return
+
+    test_dir = new_test_dir(pr_dir, head)
+    info = {
+        "pr": number,
+        "head_sha": head,
+        "head_label": pr["head"]["label"],
+        "title": pr["title"],
+        # to the microsecond, since this orders the queue
+        "queued": datetime.now().isoformat(),
+    }
+    if args.dry_run:
+        logging.log(NOTICE, f"DRY RUN: would queue PR #{number} {head[:7]} in {test_dir}")
+    else:
+        test_dir.mkdir(parents=True)
+        write_json(test_dir / INFO_FILE, info)
+        logging.log(NOTICE, f"Queued PR #{number} {head[:7]} ({pr['title']}) in {test_dir}")
+
+    ahead = len([d for d in all_tests(pr_root) if test_state(d) in ("QUEUED", "LAUNCHED")]) - 1
+    github.comment(number,
+        f"Regression tests of {head[:7]} are queued on {args.machine} ({max(ahead, 0)} test run(s)"
+        " ahead of this one). Pushing new commits before the tests start cancels this request;"
+        f" re-apply the `{args.label}` label to test the new commits.")
 
 
 def check_running_test(args, github, pr_root: Path) -> bool:

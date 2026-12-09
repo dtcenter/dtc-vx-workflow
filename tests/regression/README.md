@@ -255,7 +255,7 @@ mkdir -p ~/.config/dtc-vx-workflow && chmod 700 ~/.config/dtc-vx-workflow
 
 Alternatively, set the `GITHUB_TOKEN` environment variable, which takes precedence.
 
-Starting 14 days before the token expires, `auto_rt.py` prints a warning (mailed by cron) on every call. If the token is missing, expired or revoked, PR testing is put on hold and an error is printed on every call; checking on running tests and keeping the baseline current carry on. Once a working token is in place, testing resumes on the next call. To replace the token, generate a new one with the same settings and overwrite the file.
+Starting 14 days before the token expires, `auto_rt.py` prints a warning (mailed by cron) on every call. If the token is missing, expired, revoked, still awaiting approval, or lacks the needed permission, PR testing is put on hold (labels are left in place and nothing is queued) and an error is printed on every call; checking on running tests and keeping the baseline current carry on. Once a working token is in place, testing resumes on the next call. To replace the token, generate a new one with the same settings and overwrite the file.
 
 #### Running auto_rt.py
 
