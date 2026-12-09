@@ -14,6 +14,9 @@ Each call does the following and exits:
      comes before any PR test.
   4. Launch the oldest queued PR test.
 
+When a PR test finishes, run_diff.py compares its output to the baseline in a Slurm job, and
+the results are posted on the PR. The test counts as in progress until then.
+
 The queue is kept on disk under {regression_dir}/autoRT, one directory per PR and one
 subdirectory per test request, named after the head commit that was labeled:
 
@@ -22,11 +25,15 @@ subdirectory per test request, named after the head commit that was labeled:
       launch.log         output of run_regression.py
       dtc-vx-workflow/   a fresh clone of the PR's merge commit, with its own fresh conda
       output.def5678/    test output, named after the merge commit
-      result.json        written when the test is finished, skipped or fails to launch
+      run_result.json    how the test run ended
+      diff_job.sh        the Slurm job that runs run_diff.py, and its output, diff_job.out
+      diff_WE2E_*.txt    the run_diff.py log
+      diff_exit          exit status of run_diff.py (or why there is none)
+      result.json        written once everything is done and reported, or the request was
+                         skipped, cancelled or failed to launch
 
-A request with no output directory and no result.json is queued; one with an output directory
-and no result.json is running. If the same commit is labeled again after it was tested, the
-next request is named abc1234_2, and so on.
+The state of a request follows from which of these files exist (see test_state). If the same
+commit is labeled again after it was tested, the next request is named abc1234_2, and so on.
 
 A queued request is only launched if the PR's head is still the commit that was labeled: a
 push after the label was applied needs a maintainer to look at the PR and label it again. This
@@ -42,6 +49,7 @@ import argparse
 import json
 import logging
 import os
+import shlex
 import subprocess
 import sys
 import urllib.error
@@ -63,6 +71,11 @@ PR_ROOT = "autoRT"
 INFO_FILE = "pr_info.json"
 RESULT_FILE = "result.json"
 LAUNCH_LOG = "launch.log"
+RUN_RESULT_FILE = "run_result.json"
+DIFF_JOB_FILE = "diff_job.json"
+DIFF_EXIT_FILE = "diff_exit"
+# most tests to list in a PR comment
+MAX_TESTS_LISTED = 100
 # warn this many days before the GitHub token expires
 TOKEN_WARNING_DAYS = 14
 
@@ -82,6 +95,11 @@ def main():
 
     try:
         github = GitHub(args, args.dry_run)
+        if args.cancel:
+            return cancel(args, regression_dir / PR_ROOT / args.cancel)
+        if args.list_closed:
+            list_closed(github, regression_dir / PR_ROOT)
+            return 0
         run(args, github, regression_dir)
         return 0
     except Exception:
@@ -96,8 +114,8 @@ def run(args, github, regression_dir: Path):
     # A GitHub token problem puts PR testing on hold, but the rest carries on.
     github_ok = poll_github(args, github, regression_dir, pr_root)
 
-    # 2. One test run at a time
-    if check_running_test(args, github, pr_root):
+    # 2. One test run at a time: a PR test is in progress until it has been diffed
+    if process_active_tests(args, github, regression_dir, pr_root):
         return
 
     # 3. The baseline must be current before PRs are compared to it. This also covers a
@@ -175,12 +193,24 @@ def read_args() -> argparse.Namespace:
     parser.add_argument("--timeout_hours", type=float, default=24.0,
                         help="Give up on a run that has not finished this many hours after it was"
                              " launched (default: 24)")
+    parser.add_argument("--diff_partition", default="u1-service",
+                        help="Slurm partition for the diff job (default: u1-service, on Ursa)")
+    parser.add_argument("--diff_qos", default="batch",
+                        help="Slurm QOS for the diff job (default: batch)")
+    parser.add_argument("--diff_walltime", default="01:00:00",
+                        help="Wall time limit of the diff job (default: 01:00:00)")
     parser.add_argument("--dry_run", action="store_true",
                         help="Report what would be done without changing anything on GitHub or on disk")
+    parser.add_argument("--cancel", metavar="pr_N/REQUEST",
+                        help="Cancel a queued request, e.g. pr_70/abc1234, and exit")
+    parser.add_argument("--list_closed", action="store_true",
+                        help="List the request directories of PRs that have been closed, for cleaning"
+                             " up, and exit. Nothing is deleted.")
     args = parser.parse_args()
 
-    if not args.dry_run and not (args.account and args.machine):
-        parser.error("--account and --machine are required unless --dry_run is given")
+    if not (args.dry_run or args.cancel or args.list_closed) and not (args.account and args.machine):
+        parser.error("--account and --machine are required unless --dry_run, --cancel or"
+                     " --list_closed is given")
 
     return args
 
@@ -198,7 +228,7 @@ def read_token(args):
         if token_file.stat().st_mode & 0o077:
             raise TokenError(f"{token_file} must be readable only by you: chmod 600 {token_file}")
         return token_file.read_text().strip()
-    if args.dry_run:
+    if args.dry_run or args.list_closed:
         logging.info("No GitHub token; making read-only requests without one")
         return None
     raise TokenError(f"No GitHub token: set GITHUB_TOKEN or create {token_file}")
@@ -225,14 +255,16 @@ class GitHub:
             return None
         return self._request(method, path, data)
 
-    def comment(self, number, body):
-        """Comment on a PR. A comment is only for information, so failing to post one is
-        reported but does not stop anything."""
+    def comment(self, number, body) -> bool:
+        """Comment on a PR. Failing to post a comment is reported but does not stop anything.
+        Return True if the comment was posted."""
         try:
             self.change("POST", f"/repos/{WORKFLOW_REPO}/issues/{number}/comments", {"body": body},
-                        what=f"comment on PR #{number}: {body}")
+                        what=f"comment on PR #{number}:\n{body}")
         except Exception as e:
             logging.log(NOTICE, f"ERROR: Could not comment on PR #{number}: {e}\nThe comment was: {body}")
+            return False
+        return True
 
     def _request(self, method, path, data=None):
         body = json.dumps(data).encode() if data is not None else None
@@ -307,29 +339,239 @@ def enqueue(args, github, pr_root: Path, number: int):
         write_json(test_dir / INFO_FILE, info)
         logging.log(NOTICE, f"Queued PR #{number} {head[:7]} ({pr['title']}) in {test_dir}")
 
-    ahead = len([d for d in all_tests(pr_root) if test_state(d) in ("QUEUED", "LAUNCHED")]) - 1
+    ahead = len([d for d in all_tests(pr_root) if test_state(d) in ("QUEUED", "LAUNCHED", "DIFFING")]) - 1
     github.comment(number,
         f"Regression tests of {head[:7]} are queued on {args.machine} ({max(ahead, 0)} test run(s)"
         " ahead of this one). Pushing new commits before the tests start cancels this request;"
         f" re-apply the `{args.label}` label to test the new commits.")
 
 
-def check_running_test(args, github, pr_root: Path) -> bool:
-    """Check on any PR test that has been launched and not finished. Return True if one is
-    still running."""
-    running = False
+def process_active_tests(args, github, regression_dir: Path, pr_root: Path) -> bool:
+    """Move each launched test along: when its run ends, submit the diff job; when the diff job
+    ends, report the results on the PR. Return True if a test run or diff job is still going."""
+    busy = False
     for test_dir in all_tests(pr_root):
-        if test_state(test_dir) != "LAUNCHED":
-            continue
+        state = test_state(test_dir)
         info = read_info(test_dir)
-        status, detail = ub.evaluate_run(output_dir(test_dir), info["launched"],
-                                         args.stall_hours, args.timeout_hours)
-        logging.info(f"PR #{info['pr']} test {test_dir.name}: {status} {detail}")
-        if status == "RUNNING":
-            running = True
-        else:
-            finish(args, test_dir, status, detail)
-    return running
+        name = f"PR #{info['pr']} test {test_dir.name}"
+
+        if state == "LAUNCHED":
+            status, detail = ub.evaluate_run(output_dir(test_dir), info["launched"],
+                                             args.stall_hours, args.timeout_hours)
+            logging.info(f"{name}: {status} {detail}")
+            if status == "RUNNING":
+                busy = True
+                continue
+            if args.dry_run:
+                logging.log(NOTICE, f"DRY RUN: {name} run ended: {status}: {detail}; would"
+                                    f" {'submit the diff job' if status in ('PASSED', 'FAILED') else 'report it'}")
+                busy = True
+                continue
+            write_json(test_dir / RUN_RESULT_FILE, {"status": status, "detail": detail, "ended": now()})
+            logging.log(NOTICE, f"{name} run ended: {status}: {detail}")
+            # A run that stalled or timed out may still be writing output, so it isn't diffed
+            if status in ("PASSED", "FAILED"):
+                submit_diff(args, regression_dir, test_dir)
+                busy = True
+                continue
+            state = "REPORTING"
+
+        if state == "DIFFING":
+            if not diff_finished(args, test_dir):
+                busy = True
+                continue
+            state = "REPORTING"
+
+        if state == "REPORTING":
+            report(args, github, regression_dir, test_dir)
+
+    return busy
+
+
+def submit_diff(args, regression_dir: Path, test_dir: Path):
+    """Submit a Slurm job that runs run_diff.py on the output of a test, using the test's own
+    clone and conda (so changes to run_diff.py, the test list or the vx_diff environment are
+    tested too). The job writes the exit status of run_diff.py to diff_exit."""
+    info = read_info(test_dir)
+    q = shlex.quote
+    baseline = (regression_dir / ub.BASELINE_LINK).resolve()
+    exit_file = test_dir / DIFF_EXIT_FILE
+    script = test_dir / "diff_job.sh"
+    script.write_text(f"""#!/bin/bash
+#SBATCH --job-name=rt_diff_pr{info['pr']}
+#SBATCH --account={args.account}
+#SBATCH --partition={args.diff_partition}
+#SBATCH --qos={args.diff_qos}
+#SBATCH --ntasks=1
+#SBATCH --time={args.diff_walltime}
+#SBATCH --output={test_dir / 'diff_job.out'}
+
+cd {q(str(test_dir / 'dtc-vx-workflow'))}
+source ./setup_conda.sh vx_diff --non-interactive && \
+python3 ./tests/regression/run_diff.py {q(str(output_dir(test_dir)))} \
+  --regression_dir {q(str(regression_dir))} --baseline_dir {q(str(baseline))} --log_dir {q(str(test_dir))}
+echo $? > {q(str(exit_file))}.tmp && mv {q(str(exit_file))}.tmp {q(str(exit_file))}
+""")
+    result = subprocess.run(["sbatch", "--parsable", str(script)], capture_output=True, text=True,
+                            cwd=test_dir)
+    if result.returncode != 0:
+        exit_file.write_text(f"the diff job could not be submitted: {result.stderr.strip()}\n")
+        logging.log(NOTICE, f"ERROR: sbatch failed for {script}: {result.stderr.strip()}")
+        return
+    job_id = result.stdout.strip().split(";")[0]
+    write_json(test_dir / DIFF_JOB_FILE, {"job_id": job_id, "submitted": now(),
+                                          "baseline": str(baseline)})
+    logging.log(NOTICE, f"Submitted diff job {job_id} for PR #{info['pr']} test {test_dir.name}"
+                        f" against baseline {baseline.name}")
+
+
+def diff_finished(args, test_dir: Path) -> bool:
+    """Return True if the diff job has ended. If it ended without writing diff_exit (e.g. it
+    ran out of time or was cancelled), write diff_exit to say so."""
+    if (test_dir / DIFF_EXIT_FILE).is_file():
+        return True
+    job_id = json.loads((test_dir / DIFF_JOB_FILE).read_text())["job_id"]
+    result = subprocess.run(["squeue", "--noheader", "--jobs", job_id, "--format", "%T"],
+                            capture_output=True, text=True)
+    if result.returncode == 0 and result.stdout.strip():
+        logging.info(f"Diff job {job_id} for {test_dir}: {result.stdout.strip()}")
+        return False
+    if result.returncode != 0 and "Invalid job id" not in result.stderr:
+        # Slurm itself may be having trouble; check again next time
+        logging.info(f"Could not check diff job {job_id}: {result.stderr.strip()}")
+        return False
+    # The job may have written diff_exit just before leaving the queue
+    if (test_dir / DIFF_EXIT_FILE).is_file():
+        return True
+    if not args.dry_run:
+        (test_dir / DIFF_EXIT_FILE).write_text(
+            f"the diff job ({job_id}) ended without finishing; see {test_dir / 'diff_job.out'}\n")
+    return True
+
+
+def read_diff_results(test_dir: Path) -> dict:
+    """Summarize the diff of a test: the status of each test (combining its dated
+    subdirectories), or an error if there are no results."""
+    exit_file = test_dir / DIFF_EXIT_FILE
+    if not exit_file.is_file():
+        return {"error": "the output was not compared to the baseline"}
+    logs = sorted(test_dir.glob("diff_WE2E_*.txt"))
+    if not logs:
+        exit_text = exit_file.read_text().strip()
+        if not exit_text.isdigit():
+            # e.g. the job could not be submitted, or ended without finishing
+            return {"error": exit_text}
+        return {"error": f"run_diff.py produced no log (exit status {exit_text});"
+                         f" see {test_dir / 'diff_job.out'}"}
+
+    # The summary comes first in the log, one line per test or test/YYYYMMDDHH; the details
+    # after it can be long, so stop there
+    statuses = {}
+    in_summary = False
+    with open(logs[-1]) as log:
+        for line in log:
+            line = line.rstrip()
+            if line == "SUMMARY:":
+                in_summary = True
+            elif line == "DETAILS:":
+                break
+            elif in_summary and ":  " in line:
+                entry, status = (x.strip() for x in line.split(":  ", 1))
+                statuses.setdefault(entry.split("/")[0], []).append(status)
+    if not statuses:
+        return {"error": f"no summary found in {logs[-1]}"}
+    tests = {}
+    for test, entry_statuses in statuses.items():
+        problems = sorted(set(st for st in entry_statuses if st != "SUCCEEDED"))
+        tests[test] = "; ".join(problems) if problems else "SUCCEEDED"
+    return {"tests": tests, "log": str(logs[-1])}
+
+
+def report(args, github, regression_dir: Path, test_dir: Path):
+    """Post the results of a finished test on the PR, then record that the request is done.
+    If the comment can't be posted, try again next time."""
+    info = read_info(test_dir)
+    run_result = json.loads((test_dir / RUN_RESULT_FILE).read_text())
+    diff = read_diff_results(test_dir)
+    head, merge = info["head_sha"][:7], info.get("merge_sha", "?")
+    diff_job = test_dir / DIFF_JOB_FILE
+    baseline = (json.loads(diff_job.read_text())["baseline"] if diff_job.is_file() else None)
+    baseline_commit = Path(baseline).name[len("output."):] if baseline else info.get("baseline_commit", "?")
+
+    differ = {t: st for t, st in diff.get("tests", {}).items() if st != "SUCCEEDED"}
+    if run_result["status"] == "PASSED" and "tests" in diff and not differ:
+        overall = "PASSED"
+        headline = "All experiments completed, and the output matches the baseline."
+    else:
+        overall = "FAILED"
+        headline = "Some checks did not pass; see below."
+
+    if "tests" in diff:
+        n = len(diff["tests"])
+        diff_line = f"{n - len(differ)} of {n} tests match the baseline"
+    else:
+        diff_line = f"not done: {diff['error']}"
+
+    lines = [
+        f"### Regression test results for {head}: {overall}",
+        "",
+        headline,
+        "",
+        "| | |",
+        "|---|---|",
+        f"| Tested | {head}, merged with {BASELINE_BRANCH} as {merge}, on {args.machine} |",
+        f"| Baseline | {BASELINE_BRANCH} {baseline_commit} |",
+        f"| Experiments | {run_result['status']}: {run_result['detail']} |",
+        f"| Diff | {diff_line} |",
+    ]
+    merge_base = info.get("merge_base")
+    if merge_base and baseline_commit != "?" and not merge_base.startswith(baseline_commit):
+        lines += ["", f"Note: the merge commit is based on {BASELINE_BRANCH} {merge_base[:7]}, not the"
+                      f" baseline commit {baseline_commit}, so differences may come from {BASELINE_BRANCH}."]
+    if differ:
+        lines += ["", "| Test | Diff result |", "|---|---|"]
+        lines += [f"| {t} | {st} |" for t, st in sorted(differ.items())[:MAX_TESTS_LISTED]]
+        if len(differ) > MAX_TESTS_LISTED:
+            lines.append(f"| ... and {len(differ) - MAX_TESTS_LISTED} more | |")
+    lines += ["", f"Output on {args.machine}: `{output_dir(test_dir) or test_dir}`"]
+    if diff.get("log"):
+        lines.append(f"Diff log: `{diff['log']}`")
+    body = "\n".join(lines)
+
+    detail = f"run {run_result['status']}; diff: {diff_line}"
+    if args.dry_run:
+        logging.log(NOTICE, f"DRY RUN: would post on PR #{info['pr']}:\n{body}")
+        return
+    if github.comment(info["pr"], body):
+        finish(args, test_dir, overall, detail)
+
+
+def cancel(args, test_dir: Path) -> int:
+    if not (test_dir / INFO_FILE).is_file():
+        print(f"ERROR: Not a test request: {test_dir}")
+        return 1
+    state = test_state(test_dir)
+    if state != "QUEUED":
+        print(f"ERROR: {test_dir} is {state}, not queued. To stop a test that has been launched,"
+              " kill its run_we2e_tests.py process and cancel its Slurm jobs; then remove the"
+              " directory or write a result.json to mark it done.")
+        return 1
+    finish(args, test_dir, "CANCELLED", "cancelled by hand")
+    return 0
+
+
+def list_closed(github, pr_root: Path):
+    for pr_dir in sorted(pr_root.glob("pr_*")):
+        requests = test_dirs(pr_dir)
+        if not requests:
+            continue
+        number = pr_dir.name[len("pr_"):]
+        pr = github.get(f"/repos/{WORKFLOW_REPO}/pulls/{number}")
+        if pr["state"] == "open":
+            continue
+        print(f"PR #{number} ({'merged' if pr.get('merged_at') else 'closed'}): {pr_dir}")
+        for test_dir in sorted(requests):
+            print(f"  {test_dir.name}: {test_state(test_dir)}")
 
 
 def launch_next_test(args, github, pr_root: Path):
@@ -402,6 +644,12 @@ def launch(args, github, test_dir: Path, info: dict) -> bool:
 
     info["launched"] = now()
     info["merge_sha"] = output_dir(test_dir).name[len("output."):]
+    # The first parent of the merge commit is the commit of develop the PR was merged with,
+    # which should be the baseline
+    parent = subprocess.run(["git", "-C", str(test_dir / "dtc-vx-workflow"), "rev-parse", "HEAD^1"],
+                            capture_output=True, text=True)
+    info["merge_base"] = parent.stdout.strip() if parent.returncode == 0 else None
+    info["baseline_commit"] = ub.get_baseline_commit(Path(args.regression_dir))
     write_json(test_dir / INFO_FILE, info)
     logging.log(NOTICE, f"Launched regression tests of PR #{number} {head[:7]}"
                         f" (merge commit {info['merge_sha']}): {output_dir(test_dir)}")
@@ -411,8 +659,7 @@ def launch(args, github, test_dir: Path, info: dict) -> bool:
 
 
 def finish(args, test_dir: Path, status: str, detail: str):
-    """Record the final state of a test request. Reporting the results of a test that ran is
-    not done yet: it comes in the next stage."""
+    """Record the final state of a test request."""
     info = read_info(test_dir)
     message = f"PR #{info['pr']} test {test_dir.name}: {status}: {detail}"
     if args.dry_run:
@@ -446,8 +693,17 @@ def new_test_dir(pr_dir: Path, head: str) -> Path:
 
 
 def test_state(test_dir: Path) -> str:
+    """QUEUED: waiting to be launched
+    LAUNCHED: the test run is in progress
+    DIFFING: the run has ended and the diff job has been submitted
+    REPORTING: the run (and diff) have ended, and the results are still to be posted
+    DONE: finished and reported, skipped, cancelled, or failed to launch"""
     if (test_dir / RESULT_FILE).is_file():
         return "DONE"
+    if (test_dir / RUN_RESULT_FILE).is_file():
+        if (test_dir / DIFF_JOB_FILE).is_file() and not (test_dir / DIFF_EXIT_FILE).is_file():
+            return "DIFFING"
+        return "REPORTING"
     if output_dir(test_dir):
         return "LAUNCHED"
     return "QUEUED"

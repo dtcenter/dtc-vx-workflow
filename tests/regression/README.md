@@ -216,6 +216,10 @@ Add `--clone_https` if you do not have a GitHub SSH key set up on the machine.
 3. Makes sure the baseline is current, launching a baseline run if it isn't. PRs wait until the baseline is current, since their output is compared to it.
 4. Launches the oldest queued request.
 
+When a PR's test run ends, `run_diff.py` compares its output to the baseline in a Slurm job, and the results are posted on the PR: whether every experiment completed, how many tests match the baseline, a table of the tests that differ, and where the output and diff log are. The test counts as in progress (so nothing else is launched) until the diff job ends. If the results can't be posted (e.g. GitHub is down), posting is retried on the next call. A run that stalled or timed out is reported without a diff, since it may still be writing output.
+
+The diff job uses the PR's own clone and conda, so changes to `run_diff.py`, the list of tests or the `vx_diff` environment are tested too. It needs the METplus clone in the regression directory (see **Initializing the Test Environment**). The job's Slurm settings default to Ursa's service partition: `--diff_partition u1-service --diff_qos batch --diff_walltime 01:00:00`.
+
 A request is only launched if the PR's head is still the commit that was labeled. If anything was pushed after the label was applied, the request is skipped and a maintainer has to look at the PR and label it again: anyone who can push to the PR's branch can change the code that runs under the account running the tests. Requests are also skipped if the PR was closed or is not into develop, and fail if the PR has merge conflicts; each of these is reported in a comment on the PR.
 
 The queue is kept on disk, one directory per PR and one subdirectory per request, named after the commit that was labeled:
@@ -229,11 +233,15 @@ The queue is kept on disk, one directory per PR and one subdirectory per request
     │   ├── launch.log         output of run_regression.py
     │   ├── dtc-vx-workflow/   fresh clone of the PR's merge commit, with its own new conda
     │   ├── output.def5678/    test output, named after the merge commit
-    │   └── result.json        final status, written when the tests finish or are skipped
+    │   ├── run_result.json    how the test run ended
+    │   ├── diff_job.sh        the Slurm job that runs run_diff.py, with its output in diff_job.out
+    │   ├── diff_WE2E_*.txt    the run_diff.py log
+    │   ├── diff_exit          exit status of run_diff.py, or why there is none
+    │   └── result.json        final status, written once the results are reported, or the request was skipped, cancelled or failed to launch
     └── abc1234_2/             the same commit labeled again
 ```
 
-A request with no output directory and no **result.json** is waiting; one with an output directory and no **result.json** is running. Every request gets a fresh clone and builds a new conda installation, so changes to the conda environments are always tested; the clones take a few GB each, so remove old requests from time to time.
+The state of a request follows from which of these files exist: with no output directory it is waiting; with an output directory, it is running; with **run_result.json**, it is being diffed (until **diff_exit** appears) and then reported; with **result.json**, it is done. Every request gets a fresh clone and builds a new conda installation, so changes to the conda environments are always tested; the clones take a few GB each, so remove old requests from time to time.
 
 Everything is logged to **{regression_dir}/logs/auto_rt.log**, and as with `update_baseline.py`, only events are printed (and so mailed by cron).
 
@@ -270,7 +278,17 @@ MAILTO=<your email>
 Add `--dry_run` to see what it would do without changing anything on GitHub or on disk; this needs no token.
 `auto_rt.py` and `update_baseline.py` share a lock, so `update_baseline.py --promote` or `--retry` can still be run by hand.
 
-Reporting the results of finished tests on the PR is not done yet.
+#### Cancelling a request and cleaning up
+
+To cancel a request that is still waiting (e.g. one queued by mistake), give its directory relative to `{regression_dir}/autoRT`:
+
+```
+./tests/regression/auto_rt.py --regression_dir ${regression_dir} --cancel pr_70/abc1234
+```
+
+This marks it done (status CANCELLED) without removing anything. A request that has already been launched can't be cancelled this way: kill its `run_we2e_tests.py` process and cancel its Slurm jobs, then write a **result.json** in its directory or remove the directory.
+
+To find the requests of PRs that have since been closed or merged, so you can remove them, run with `--list_closed`. It only lists them; it never deletes anything.
 
 ## Running the Diff Utility
 
