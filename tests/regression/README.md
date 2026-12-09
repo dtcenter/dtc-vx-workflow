@@ -221,7 +221,8 @@ A request is only launched if the PR's head is still the commit that was labeled
 The queue is kept on disk, one directory per PR and one subdirectory per request, named after the commit that was labeled:
 
 ```text
-{regression_dir}/auto_pr/
+{regression_dir}/autoRT/
+├── dtc-vx-workflow/       the clone that cron runs auto_rt.py from (suggested)
 └── pr_12/
     ├── abc1234/
     │   ├── pr_info.json       PR number, head commit, title, when queued and launched
@@ -263,7 +264,7 @@ From cron, with the same considerations as for `update_baseline.py` above:
 
 ```
 MAILTO=<your email>
-50 * * * * bash -lc '/path/to/dtc-vx-workflow/tests/regression/auto_rt.py --account dtc --machine ursa --regression_dir /scratch3/BMC/dtc/dtc-vx-workflow_testing'
+50 * * * * bash -lc '/scratch3/BMC/dtc/dtc-vx-workflow_testing/autoRT/dtc-vx-workflow/tests/regression/auto_rt.py --account dtc --machine ursa --regression_dir /scratch3/BMC/dtc/dtc-vx-workflow_testing'
 ```
 
 Add `--dry_run` to see what it would do without changing anything on GitHub or on disk; this needs no token.

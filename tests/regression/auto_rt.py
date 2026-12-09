@@ -14,10 +14,10 @@ Each call does the following and exits:
      comes before any PR test.
   4. Launch the oldest queued PR test.
 
-The queue is kept on disk under {regression_dir}/auto_pr, one directory per PR and one
+The queue is kept on disk under {regression_dir}/autoRT, one directory per PR and one
 subdirectory per test request, named after the head commit that was labeled:
 
-  auto_pr/pr_12/abc1234/
+  autoRT/pr_12/abc1234/
       pr_info.json       PR number, head commit, title, when queued and launched
       launch.log         output of run_regression.py
       dtc-vx-workflow/   a fresh clone of the PR's merge commit, with its own fresh conda
@@ -57,7 +57,9 @@ from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BR
 GITHUB_API = "https://api.github.com"
 DEFAULT_LABEL = "run_RT"
 DEFAULT_TOKEN_FILE = "~/.config/dtc-vx-workflow/github_token"
-PR_ROOT = "auto_pr"
+# directory in the regression directory for the PR test queue (it can also hold the clone that
+# cron runs this script from, as long as that is not named pr_*)
+PR_ROOT = "autoRT"
 INFO_FILE = "pr_info.json"
 RESULT_FILE = "result.json"
 LAUNCH_LOG = "launch.log"
