@@ -241,7 +241,7 @@ The queue is kept on disk, one directory per PR and one subdirectory per request
     └── abc1234_2/             the same commit labeled again
 ```
 
-The state of a request follows from which of these files exist: with no output directory it is waiting; with an output directory, it is running; with **run_result.json**, it is being diffed (until **diff_exit** appears) and then reported; with **result.json**, it is done. Every request gets a fresh clone and builds a new conda installation, so changes to the conda environments are always tested; the clones take a few GB each, so remove old requests from time to time.
+The state of a request follows from which of these files exist: with no output directory it is waiting; with an output directory, it is running; with **run_result.json**, it is waiting for its diff job to be submitted, then being diffed (until **diff_exit** appears), and then reported; with **result.json**, it is done. Every request gets a fresh clone and builds a new conda installation, so changes to the conda environments are always tested; the clones take a few GB each, so remove old requests from time to time.
 
 Everything is logged to **{regression_dir}/logs/auto_rt.log**, and as with `update_baseline.py`, only events are printed (and so mailed by cron).
 
@@ -287,6 +287,14 @@ To cancel a request that is still waiting (e.g. one queued by mistake), give its
 ```
 
 This marks it done (status CANCELLED) without removing anything. A request that has already been launched can't be cancelled this way: kill its `run_we2e_tests.py` process and cancel its Slurm jobs, then write a **result.json** in its directory or remove the directory.
+
+To diff a finished request again (e.g. after fixing a problem with the diff job), and post the new results on the PR:
+
+```
+./tests/regression/auto_rt.py --regression_dir ${regression_dir} --rediff pr_69/0188512
+```
+
+This moves the request's diff files and **result.json** into a `previous_diff_<date>/` subdirectory, and the next call submits a new diff job.
 
 To find the requests of PRs that have since been closed or merged, so you can remove them, run with `--list_closed`. It only lists them; it never deletes anything.
 

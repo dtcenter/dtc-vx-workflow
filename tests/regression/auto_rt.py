@@ -76,6 +76,8 @@ DIFF_JOB_FILE = "diff_job.json"
 DIFF_EXIT_FILE = "diff_exit"
 # most tests to list in a PR comment
 MAX_TESTS_LISTED = 100
+# run statuses whose output is compared to the baseline
+DIFFED_STATUSES = ("PASSED", "FAILED")
 # warn this many days before the GitHub token expires
 TOKEN_WARNING_DAYS = 14
 
@@ -97,6 +99,8 @@ def main():
         github = GitHub(args, args.dry_run)
         if args.cancel:
             return cancel(args, regression_dir / PR_ROOT / args.cancel)
+        if args.rediff:
+            return rediff(args, regression_dir / PR_ROOT / args.rediff)
         if args.list_closed:
             list_closed(github, regression_dir / PR_ROOT)
             return 0
@@ -203,14 +207,18 @@ def read_args() -> argparse.Namespace:
                         help="Report what would be done without changing anything on GitHub or on disk")
     parser.add_argument("--cancel", metavar="pr_N/REQUEST",
                         help="Cancel a queued request, e.g. pr_70/abc1234, and exit")
+    parser.add_argument("--rediff", metavar="pr_N/REQUEST",
+                        help="Diff a finished request again, e.g. pr_69/0188512, and report the new"
+                             " results: move its diff files and result aside (into previous_diff_*/),"
+                             " so that the next call submits a new diff job. Then exit.")
     parser.add_argument("--list_closed", action="store_true",
                         help="List the request directories of PRs that have been closed, for cleaning"
                              " up, and exit. Nothing is deleted.")
     args = parser.parse_args()
 
-    if not (args.dry_run or args.cancel or args.list_closed) and not (args.account and args.machine):
-        parser.error("--account and --machine are required unless --dry_run, --cancel or"
-                     " --list_closed is given")
+    if not (args.dry_run or args.cancel or args.rediff or args.list_closed) and not (args.account and args.machine):
+        parser.error("--account and --machine are required unless --dry_run, --cancel, --rediff"
+                     " or --list_closed is given")
     # placeholders for what a dry run reports
     args.account = args.account or "<account>"
     args.machine = args.machine or "<machine>"
@@ -342,7 +350,7 @@ def enqueue(args, github, pr_root: Path, number: int):
         write_json(test_dir / INFO_FILE, info)
         logging.log(NOTICE, f"Queued PR #{number} {head[:7]} ({pr['title']}) in {test_dir}")
 
-    ahead = len([d for d in all_tests(pr_root) if test_state(d) in ("QUEUED", "LAUNCHED", "DIFFING")]) - 1
+    ahead = len([d for d in all_tests(pr_root) if test_state(d) in ("QUEUED", "LAUNCHED", "DIFF_PENDING", "DIFFING")]) - 1
     github.comment(number,
         f"Regression tests of {head[:7]} are queued on {args.machine} ({max(ahead, 0)} test run(s)"
         " ahead of this one). Pushing new commits before the tests start cancels this request;"
@@ -372,12 +380,15 @@ def process_active_tests(args, github, regression_dir: Path, pr_root: Path) -> b
                 continue
             write_json(test_dir / RUN_RESULT_FILE, {"status": status, "detail": detail, "ended": now()})
             logging.log(NOTICE, f"{name} run ended: {status}: {detail}")
-            # A run that stalled or timed out may still be writing output, so it isn't diffed
-            if status in ("PASSED", "FAILED"):
+            state = test_state(test_dir)
+
+        if state == "DIFF_PENDING":
+            if args.dry_run:
+                logging.log(NOTICE, f"DRY RUN: would submit the diff job for {name}")
+            else:
                 submit_diff(args, regression_dir, test_dir)
-                busy = True
-                continue
-            state = "REPORTING"
+            busy = True
+            continue
 
         if state == "DIFFING":
             if not diff_finished(args, test_dir):
@@ -563,6 +574,34 @@ def cancel(args, test_dir: Path) -> int:
     return 0
 
 
+def rediff(args, test_dir: Path) -> int:
+    if not (test_dir / INFO_FILE).is_file():
+        print(f"ERROR: Not a test request: {test_dir}")
+        return 1
+    state = test_state(test_dir)
+    if state not in ("REPORTING", "DONE") or not (test_dir / RUN_RESULT_FILE).is_file():
+        print(f"ERROR: {test_dir} is {state}; only a request whose test run and diff have ended"
+              " can be diffed again")
+        return 1
+    run_status = json.loads((test_dir / RUN_RESULT_FILE).read_text())["status"]
+    if run_status not in DIFFED_STATUSES:
+        print(f"ERROR: The test run of {test_dir} ended {run_status}; its output isn't diffed")
+        return 1
+    files = [test_dir / f for f in (DIFF_EXIT_FILE, DIFF_JOB_FILE, "diff_job.sh", "diff_job.out", RESULT_FILE)]
+    files += list(test_dir.glob("diff_WE2E_*.txt"))
+    files = [f for f in files if f.exists()]
+    previous = test_dir / f"previous_diff_{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    if args.dry_run:
+        print(f"DRY RUN: would move {', '.join(f.name for f in files)} into {previous}")
+        return 0
+    previous.mkdir()
+    for f in files:
+        f.rename(previous / f.name)
+    logging.log(NOTICE, f"Moved the previous diff of {test_dir} into {previous}; the next call"
+                        " submits a new diff job")
+    return 0
+
+
 def list_closed(github, pr_root: Path):
     for pr_dir in sorted(pr_root.glob("pr_*")):
         requests = test_dirs(pr_dir)
@@ -698,14 +737,20 @@ def new_test_dir(pr_dir: Path, head: str) -> Path:
 def test_state(test_dir: Path) -> str:
     """QUEUED: waiting to be launched
     LAUNCHED: the test run is in progress
-    DIFFING: the run has ended and the diff job has been submitted
+    DIFF_PENDING: the run has ended, and the diff job is still to be submitted
+    DIFFING: the diff job has been submitted
     REPORTING: the run (and diff) have ended, and the results are still to be posted
     DONE: finished and reported, skipped, cancelled, or failed to launch"""
     if (test_dir / RESULT_FILE).is_file():
         return "DONE"
     if (test_dir / RUN_RESULT_FILE).is_file():
-        if (test_dir / DIFF_JOB_FILE).is_file() and not (test_dir / DIFF_EXIT_FILE).is_file():
+        if (test_dir / DIFF_EXIT_FILE).is_file():
+            return "REPORTING"
+        if (test_dir / DIFF_JOB_FILE).is_file():
             return "DIFFING"
+        # A run that stalled or timed out may still be writing output, so it isn't diffed
+        if json.loads((test_dir / RUN_RESULT_FILE).read_text())["status"] in DIFFED_STATUSES:
+            return "DIFF_PENDING"
         return "REPORTING"
     if output_dir(test_dir):
         return "LAUNCHED"
