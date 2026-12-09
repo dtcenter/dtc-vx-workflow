@@ -65,13 +65,10 @@ def main():
         print(f"ERROR: Regression directory does not exist: {regression_dir}")
         return EXIT_ERROR
 
-    setup_logging(regression_dir)
+    setup_logging(regression_dir, "update_baseline.log")
 
-    # Make sure only one instance runs at a time, in case a cron call runs long
-    lock = open(regression_dir / LOCK_FILE, "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = acquire_lock(regression_dir)
+    if not lock:
         logging.info("Another instance holds the lock; exiting")
         return EXIT_NOT_CURRENT
 
@@ -153,13 +150,26 @@ def read_args() -> argparse.Namespace:
     return args
 
 
-def setup_logging(regression_dir: Path):
+def acquire_lock(regression_dir: Path):
+    """Take the lock that keeps this script and auto_rt.py from running at the same time (e.g.
+    when a cron call runs long). Return the open lock file, which must be kept open while the lock
+    is needed, or None if another instance holds it."""
+    lock = open(regression_dir / LOCK_FILE, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return None
+    return lock
+
+
+def setup_logging(regression_dir: Path, log_name: str):
     log_dir = regression_dir / "logs"
     log_dir.mkdir(exist_ok=True)
     root = logging.getLogger()
     root.setLevel(logging.INFO)
 
-    file_handler = logging.FileHandler(log_dir / "update_baseline.log")
+    file_handler = logging.FileHandler(log_dir / log_name)
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     root.addHandler(file_handler)
 

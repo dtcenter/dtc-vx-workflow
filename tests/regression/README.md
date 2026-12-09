@@ -107,6 +107,8 @@ MAILTO=<your email>
 `bash -lc` gives the job a login environment (cron's own is nearly empty), and `--clone_https` is needed because cron has no ssh agent.
 Add `--conda_loc` to use an existing conda installation (see **Using an Existing Conda Installation** below).
 
+To also test pull requests automatically, run `auto_rt.py` from cron instead (see **Automated Pull Request Testing** below): it keeps the baseline current too. Don't run both from cron.
+
 #### Running by hand
 
 The same command can be run by hand at any time; add `--dry_run` to see what it would do without launching or promoting anything.
@@ -204,6 +206,68 @@ python3 ./tests/regression/run_regression.py \
 ```
 
 Add `--clone_https` if you do not have a GitHub SSH key set up on the machine.
+
+### Automated Pull Request Testing
+
+`auto_rt.py` runs the regression tests of pull requests that a maintainer labels `run_RT`, and keeps the baseline current as `update_baseline.py` does. Run it from cron, in place of `update_baseline.py`. Each call:
+
+1. Queues every open pull request labeled `run_RT`: it records a request to test the PR's current head commit, removes the label and comments on the PR. To test a PR again (e.g. after new commits are pushed), re-apply the label.
+2. Checks on the test run in progress, if there is one, and stops. Only one run (of a PR or of the baseline) is in progress at a time, so the batch queue is never flooded.
+3. Makes sure the baseline is current, launching a baseline run if it isn't. PRs wait until the baseline is current, since their output is compared to it.
+4. Launches the oldest queued request.
+
+A request is only launched if the PR's head is still the commit that was labeled. If anything was pushed after the label was applied, the request is skipped and a maintainer has to look at the PR and label it again: anyone who can push to the PR's branch can change the code that runs under the account running the tests. Requests are also skipped if the PR was closed or is not into develop, and fail if the PR has merge conflicts; each of these is reported in a comment on the PR.
+
+The queue is kept on disk, one directory per PR and one subdirectory per request, named after the commit that was labeled:
+
+```text
+{regression_dir}/auto_pr/
+└── pr_12/
+    ├── abc1234/
+    │   ├── pr_info.json       PR number, head commit, title, when queued and launched
+    │   ├── launch.log         output of run_regression.py
+    │   ├── dtc-vx-workflow/   fresh clone of the PR's merge commit, with its own new conda
+    │   ├── output.def5678/    test output, named after the merge commit
+    │   └── result.json        final status, written when the tests finish or are skipped
+    └── abc1234_2/             the same commit labeled again
+```
+
+A request with no output directory and no **result.json** is waiting; one with an output directory and no **result.json** is running. Every request gets a fresh clone and builds a new conda installation, so changes to the conda environments are always tested; the clones take a few GB each, so remove old requests from time to time.
+
+Everything is logged to **{regression_dir}/logs/auto_rt.log**, and as with `update_baseline.py`, only events are printed (and so mailed by cron).
+
+#### GitHub token
+
+Removing labels and commenting need a fine-grained personal access token. In GitHub, go to **Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token**, and set:
+
+- **Resource owner:** dtcenter (an organization owner may have to approve the token before it works)
+- **Repository access:** Only select repositories: `dtcenter/dtc-vx-workflow`
+- **Repository permissions:** Pull requests: Read and write (Metadata: Read-only is added automatically). Nothing else is needed.
+
+The token can do no more than its owner can, so the owner needs at least triage access to the repository to remove labels. Comments are posted as the token's owner.
+
+Save the token in a file readable only by you (the script refuses a file that others can read). `read -s` keeps it out of your shell history:
+
+```
+mkdir -p ~/.config/dtc-vx-workflow && chmod 700 ~/.config/dtc-vx-workflow
+(umask 077; read -rs -p "Token: " token && echo "$token" > ~/.config/dtc-vx-workflow/github_token)
+```
+
+Alternatively, set the `GITHUB_TOKEN` environment variable, which takes precedence. The token expires; set a reminder to replace it.
+
+#### Running auto_rt.py
+
+From cron, with the same considerations as for `update_baseline.py` above:
+
+```
+MAILTO=<your email>
+50 * * * * bash -lc '/path/to/dtc-vx-workflow/tests/regression/auto_rt.py --account dtc --machine ursa --regression_dir /scratch3/BMC/dtc/dtc-vx-workflow_testing'
+```
+
+Add `--dry_run` to see what it would do without changing anything on GitHub or on disk; this needs no token.
+`auto_rt.py` and `update_baseline.py` share a lock, so `update_baseline.py --promote` or `--retry` can still be run by hand.
+
+Reporting the results of finished tests on the PR is not done yet.
 
 ## Running the Diff Utility
 

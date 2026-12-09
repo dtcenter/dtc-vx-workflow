@@ -14,8 +14,10 @@ def main():
 
     print(f"Regression directory: {args.regression_dir}")
 
-    branch_or_pr_dir = f"pr_{args.pr}" if args.pr else args.branch
-    branch_or_pr_dir = Path(args.regression_dir) / branch_or_pr_dir
+    if args.work_dir:
+        branch_or_pr_dir = Path(args.work_dir)
+    else:
+        branch_or_pr_dir = Path(args.regression_dir) / (f"pr_{args.pr}" if args.pr else args.branch)
     workflow_repo_dir = Path(branch_or_pr_dir) / WORKFLOW_REPO.split('/')[-1]
 
     setup_repo_dir(args, workflow_repo_dir)
@@ -53,6 +55,12 @@ def read_args() -> argparse.Namespace:
     parser.add_argument("--machine", required=True, help="Machine to run jobs")
     parser.add_argument("--regression_dir", default=DEFAULT_REGRESSION_DIR,
                         help=f"Directory to run regression tests (default: {DEFAULT_REGRESSION_DIR})")
+    parser.add_argument("--work_dir",
+                        help="Directory for the clone and the test output (default:"
+                             " {regression_dir}/{branch} or {regression_dir}/pr_{pr})")
+    parser.add_argument("--expect_head",
+                        help="With --pr: stop without running the tests unless the head commit of"
+                             " the PR starts with this SHA")
     parser.add_argument("--clone_https", action="store_true",
                         help="Clone and fetch via https instead of ssh (also switches an existing clone to https)")
     parser.add_argument("-t", "--tests", type=str, nargs="*",default=["all"],
@@ -88,6 +96,10 @@ def read_args() -> argparse.Namespace:
         print("ERROR: Cannot specify --branch or --commit with --pr")
         sys.exit(1)
 
+    if args.expect_head and not args.pr:
+        print("ERROR: --expect_head requires --pr")
+        sys.exit(1)
+
     return args
 
 def run_command(command):
@@ -117,6 +129,12 @@ def setup_repo_dir(args: argparse.Namespace, workflow_repo_dir: Path):
         merge_commit_id = f"refs/pull/{args.pr}/merge"
         run_command(f"git -C {workflow_repo_dir} fetch origin {merge_commit_id}")
         run_command(f"git -C {workflow_repo_dir} checkout FETCH_HEAD")
+        # the second parent of the merge commit is the head of the PR
+        if args.expect_head:
+            head = run_command(f"git -C {workflow_repo_dir} rev-parse HEAD^2")
+            if not head.startswith(args.expect_head):
+                print(f"ERROR: Head of PR {args.pr} is {head}, not the expected {args.expect_head}")
+                sys.exit(1)
     elif args.branch:
         run_command(f"git -C {workflow_repo_dir} checkout {args.branch}")
 
