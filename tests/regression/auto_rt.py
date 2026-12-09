@@ -420,6 +420,8 @@ def submit_diff(args, regression_dir: Path, test_dir: Path):
 #SBATCH --time={args.diff_walltime}
 #SBATCH --output={test_dir / 'diff_job.out'}
 
+# Write output as it happens, instead of when Python's buffer fills (it isn't writing to a terminal)
+export PYTHONUNBUFFERED=1
 cd {q(str(test_dir / 'dtc-vx-workflow'))}
 source ./setup_conda.sh vx_diff --non-interactive && \
 python3 ./tests/regression/run_diff.py {q(str(output_dir(test_dir)))} \
