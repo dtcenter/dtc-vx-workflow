@@ -65,7 +65,7 @@ def main():
         print(f"ERROR: Regression directory does not exist: {regression_dir}")
         return EXIT_ERROR
 
-    setup_logging(regression_dir, "update_baseline.log")
+    setup_logging(regression_dir, "update_baseline.log", verbose=args.dry_run)
 
     lock = acquire_lock(regression_dir)
     if not lock:
@@ -163,7 +163,9 @@ def acquire_lock(regression_dir: Path):
     return lock
 
 
-def setup_logging(regression_dir: Path, log_name: str):
+def setup_logging(regression_dir: Path, log_name: str, verbose: bool = False):
+    """Log everything to a file, and print events (NOTICE and above) or, if verbose (e.g. for a
+    dry run), everything."""
     log_dir = regression_dir / "logs"
     log_dir.mkdir(exist_ok=True)
     root = logging.getLogger()
@@ -174,7 +176,7 @@ def setup_logging(regression_dir: Path, log_name: str):
     root.addHandler(file_handler)
 
     stdout_handler = logging.StreamHandler(sys.stdout)
-    stdout_handler.setLevel(NOTICE)
+    stdout_handler.setLevel(logging.INFO if verbose else NOTICE)
     stdout_handler.setFormatter(logging.Formatter("%(message)s"))
     root.addHandler(stdout_handler)
 

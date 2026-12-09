@@ -87,7 +87,7 @@ def main():
         print(f"ERROR: Regression directory does not exist: {regression_dir}")
         return 1
 
-    ub.setup_logging(regression_dir, "auto_rt.log")
+    ub.setup_logging(regression_dir, "auto_rt.log", verbose=args.dry_run)
     lock = ub.acquire_lock(regression_dir)
     if not lock:
         logging.info("Another instance holds the lock; exiting")
@@ -211,6 +211,9 @@ def read_args() -> argparse.Namespace:
     if not (args.dry_run or args.cancel or args.list_closed) and not (args.account and args.machine):
         parser.error("--account and --machine are required unless --dry_run, --cancel or"
                      " --list_closed is given")
+    # placeholders for what a dry run reports
+    args.account = args.account or "<account>"
+    args.machine = args.machine or "<machine>"
 
     return args
 
