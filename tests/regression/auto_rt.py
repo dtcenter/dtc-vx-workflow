@@ -44,7 +44,6 @@ import logging
 import os
 import subprocess
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -116,17 +115,14 @@ def run(args, github, regression_dir: Path):
 
 def poll_github(args, github, regression_dir: Path, pr_root: Path) -> bool:
     """Queue the PRs labeled for testing. Return False if there is a problem with the GitHub
-    token, which is reported by mail no more than once a day until it is fixed."""
+    token, which is reported (and so mailed by cron) on every call until it is fixed."""
     try:
         numbers = labeled_prs(github, args.label)
     except TokenError as e:
-        notify(regression_dir, "token_error", 24,
-               f"ERROR: {e}\nPR testing is on hold until this is fixed; the baseline is still kept"
-               " current. See \"GitHub token\" in tests/regression/README.md.")
+        logging.log(NOTICE, f"ERROR: {e}\nPR testing is on hold until this is fixed; the baseline is"
+                            " still kept current. See \"GitHub token\" in tests/regression/README.md.")
         return False
-    if clear_notice(regression_dir, "token_error"):
-        logging.log(NOTICE, "The GitHub token works again; PR testing has resumed")
-    warn_if_token_expiring(github, regression_dir)
+    warn_if_token_expiring(github)
 
     for number in numbers:
         try:
@@ -136,7 +132,7 @@ def poll_github(args, github, regression_dir: Path, pr_root: Path) -> bool:
     return True
 
 
-def warn_if_token_expiring(github, regression_dir: Path):
+def warn_if_token_expiring(github):
     """GitHub sends the expiration date of the token with every response; warn ahead of it, so
     there is time to make a new token (and for an organization owner to approve it)."""
     if not github.expiration:
@@ -150,30 +146,9 @@ def warn_if_token_expiring(github, regression_dir: Path):
     days_left = (expires - datetime.now(timezone.utc)).total_seconds() / 86400
     logging.info(f"GitHub token expires {github.expiration} ({days_left:.0f} days)")
     if days_left <= TOKEN_WARNING_DAYS:
-        notify(regression_dir, "token_expiring", 72,
-               f"WARNING: The GitHub token used for PR testing expires {github.expiration}"
-               f" ({days_left:.0f} days). Replace it before then; see \"GitHub token\" in"
-               " tests/regression/README.md.")
-
-
-def notify(regression_dir: Path, key: str, hours: float, message: str):
-    """Print (and so mail, from cron) a message no more often than every so many hours; the rest
-    of the time, only log it."""
-    marker = regression_dir / "logs" / f".notified_{key}"
-    if marker.exists() and time.time() - marker.stat().st_mtime < hours * 3600:
-        logging.info(message)
-        return
-    logging.log(NOTICE, message)
-    marker.touch()
-
-
-def clear_notice(regression_dir: Path, key: str) -> bool:
-    """Forget that a message was sent. Return True if it had been."""
-    marker = regression_dir / "logs" / f".notified_{key}"
-    if marker.exists():
-        marker.unlink()
-        return True
-    return False
+        logging.log(NOTICE, f"WARNING: The GitHub token used for PR testing expires"
+                            f" {github.expiration} ({days_left:.0f} days). Replace it before then;"
+                            " see \"GitHub token\" in tests/regression/README.md.")
 
 
 def read_args() -> argparse.Namespace:
