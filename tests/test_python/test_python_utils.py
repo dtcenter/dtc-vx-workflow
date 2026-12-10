@@ -17,6 +17,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import jinja2
+from uwtools.api.config import get_yaml_config
+
 import python_utils as util
 
 
@@ -89,6 +92,17 @@ class Testing(unittest.TestCase):
     def test_run_command(self):
         """ Test the return of the run_command task is as expected."""
         self.assertEqual(util.run_command("echo hello"), (0, "hello", ""))
+
+    def test_metplus_common_conf_default(self):
+        """Test that the default value of METPLUS_COMMON_CONF in config_defaults.yaml is the path
+        to the workflow's common.conf.  The defaults of the settings it is built from (PARMdir and
+        METPLUS_PARMdir) are rendered in turn, starting from the top directory of this clone."""
+        top_dir = Path(__file__).resolve().parents[2]
+        user = get_yaml_config(top_dir / "ush" / "config_defaults.yaml")["user"]
+        user["HOMEdir"] = str(top_dir)
+        for key in ("PARMdir", "METPLUS_PARMdir", "METPLUS_COMMON_CONF"):
+            user[key] = jinja2.Template(user[key]).render(user=user)
+        self.assertTrue(os.path.isfile(user["METPLUS_COMMON_CONF"]))
 
     def test_create_symlink_to_file(self):
         """ Test that a simlink is created as expected."""

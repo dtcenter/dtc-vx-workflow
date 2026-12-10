@@ -3,6 +3,7 @@ Common utilities for creating/handling METplus configuration files
 """
 import copy
 import logging
+import os
 
 def merge_field_configs(base, override, exclude=None):
     """Merge per-task field overrides onto a base field configuration.
@@ -212,8 +213,9 @@ def render_metplus_confs(cfg,settings,template_fn,vx_leadhr_list,nprocs,extra=No
     num_fhrs = len(vx_leadhr_list)
     outconfs = []
     logger.debug(f"Loading METplus conf template file: {template_fn}")
-    logger.debug(f"from directory {cfg['user']['METPLUS_CONF']}")
-    env = Environment(loader=FileSystemLoader(cfg['user']['METPLUS_CONF']))
+    templates_dir = os.path.join(cfg['user']['METPLUS_PARMdir'], 'conf_templates')
+    logger.debug(f"from directory {templates_dir}")
+    env = Environment(loader=FileSystemLoader(templates_dir))
     template = env.get_template(template_fn)
 
     if nprocs > 1:
