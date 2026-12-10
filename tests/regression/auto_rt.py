@@ -116,7 +116,7 @@ def run(args, github, regression_dir: Path):
 
     # 1. Queue newly labeled PRs first, whatever else is going on, so the label is acknowledged.
     # A GitHub token problem puts PR testing on hold, but the rest carries on.
-    github_ok = poll_github(args, github, regression_dir, pr_root)
+    github_ok = poll_github(args, github, pr_root)
 
     # 2. One test run at a time: a PR test is in progress until it has been diffed
     if process_active_tests(args, github, regression_dir, pr_root):
@@ -137,7 +137,7 @@ def run(args, github, regression_dir: Path):
     launch_next_test(args, github, pr_root)
 
 
-def poll_github(args, github, regression_dir: Path, pr_root: Path) -> bool:
+def poll_github(args, github, pr_root: Path) -> bool:
     """Queue the PRs labeled for testing. Return False if there is a problem with the GitHub
     token, which is reported (and so mailed by cron) on every call until it is fixed."""
     try:
@@ -397,7 +397,7 @@ def process_active_tests(args, github, regression_dir: Path, pr_root: Path) -> b
             state = "REPORTING"
 
         if state == "REPORTING":
-            report(args, github, regression_dir, test_dir)
+            report(args, github, test_dir)
 
     return busy
 
@@ -503,7 +503,7 @@ def read_diff_results(test_dir: Path) -> dict:
     return {"tests": tests, "log": str(logs[-1])}
 
 
-def report(args, github, regression_dir: Path, test_dir: Path):
+def report(args, github, test_dir: Path):
     """Post the results of a finished test on the PR, then record that the request is done.
     If the comment can't be posted, try again next time."""
     info = read_info(test_dir)

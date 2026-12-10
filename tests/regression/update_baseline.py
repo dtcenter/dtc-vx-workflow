@@ -384,6 +384,10 @@ def manual_promote(output_dir: Path, regression_dir: Path, state: dict) -> int:
     candidate = state.get("candidate")
     if candidate and Path(candidate["output_dir"]).absolute() == output_dir.absolute():
         state.pop("candidate")
+    # The promoted run may be one that was recorded as failed; it is the baseline now
+    commit = output_dir.name[len("output."):]
+    for sha in [sha for sha in state.get("failed", {}) if sha.startswith(commit)]:
+        state["failed"].pop(sha)
     save_state(regression_dir, state)
     return EXIT_CURRENT
 
