@@ -1,0 +1,18 @@
+platform:
+  WORKFLOW_MANAGER: rocoto
+  NCORES_PER_NODE: 62
+  SCHED: pbspro
+  WE2E_TEST_DATA: /glade/work/epicufsrt/contrib/UFS_SRW_data/develop
+  TEST_CCPA_OBS_DIR: '{{ platform.WE2E_TEST_DATA }}/obs_data/ccpa/proc'
+  TEST_MRMS_OBS_DIR: '{{ platform.WE2E_TEST_DATA }}/obs_data/mrms/proc'
+  TEST_NDAS_OBS_DIR: '{{ platform.WE2E_TEST_DATA }}/obs_data/ndas/proc'
+  TEST_NOHRSC_OBS_DIR: '{{ platform.WE2E_TEST_DATA }}/obs_data/nohrsc/proc'
+  TEST_AERONET_OBS_DIR: '{{ platform.WE2E_TEST_DATA }}/obs_data/aeronet'
+  TEST_AIRNOW_OBS_DIR: '{{ platform.WE2E_TEST_DATA }}/obs_data/airnow'
+  QUEUE_DEFAULT: casper
+  QUEUE_HPSS: casper
+  MET_BASE: /glade/work/dtcrt/METplus/casper/components/
+  MET_INSTALL_DIR: '{{ platform.MET_BASE }}/MET/installations/13.0.0-rc1'
+  METPLUS_ROOT: '{{ platform.MET_BASE }}/METplus/installations/METplus-13.0.0-rc1'
+  STAGED_DATA: '/glade/campaign/ral/wsap/dtc-vx-workflow_testing/vx_test_data'
+  ROCOTO_PATH: '/glade/work/epicufsrt/contrib/derecho/rocoto-1.3.7/bin'

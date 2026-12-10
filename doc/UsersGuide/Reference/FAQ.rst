@@ -280,7 +280,7 @@ Running an Experiment and Troubleshooting
 How do I restart a DEAD task?
 =============================
 
-On platforms that utilize Rocoto workflow software (such as NCAR's Derecho machine), if something goes wrong with the workflow, a task may end up in the DEAD state:
+On platforms that utilize Rocoto workflow software (such as NCAR's Derecho and Casper machines), if something goes wrong with the workflow, a task may end up in the DEAD state:
 
 .. code-block:: console
 

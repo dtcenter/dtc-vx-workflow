@@ -150,6 +150,45 @@ The format of the argument is the same as the `--tests` argument to the
 `tests/WE2E/run_we2e_tests.py` script.
 The default behavior is to pass `--tests all` to the `run_we2e_tests.py` script.
 
+### Updating Experiments in Parallel
+
+The `--procs` (`-p`) argument is passed to the `--procs` argument of the `tests/WE2E/run_we2e_tests.py` script, which then updates that many experiments (i.e. calls `rocotorun` for them) in parallel.
+The default is 1, which updates the experiments one at a time.
+This matters most on machines that need a long delay between calls to `rocotorun`, such as Casper and Derecho (60 seconds): there, updating each experiment takes a few minutes, so with one process and the full set of tests, each experiment would only be updated about once an hour.
+The parallel processes spend nearly all their time waiting, so a value such as 8 adds little load to the login node.
+
+### Using an Existing Conda Installation
+
+By default, the `setup_conda.sh` script in each cloned `dtc-vx-workflow` repository builds a new conda installation and `vx_workflow` environment in that repository, which takes several GB of disk space and many files per clone.
+To use an existing conda installation instead, pass its path (the directory containing `etc/profile.d/conda.sh`) with the `--conda_loc` argument.
+The script writes it to the `conda_loc` file in the cloned repository, which `setup_conda.sh` reads.
+If that installation does not have a `vx_workflow` environment, `setup_conda.sh` creates it.
+If it already has one, the environment is used as is: it is **not** updated from the `environment.yml` of the branch being tested, so if a branch or pull request changes `environment.yml`, run its tests without `--conda_loc` (or update the environment yourself first).
+
+### Running on NCAR Machines (Casper and Derecho)
+
+On Casper and Derecho, the regression directory is `/glade/campaign/ral/wsap/dtc-vx-workflow_testing`, which also contains the staged test data.
+For example, to run the tests on a branch on Casper, using an existing conda installation and updating 8 experiments at a time:
+
+```
+branch=develop
+account=<project_code>
+
+machine=casper
+regression_dir=/glade/campaign/ral/wsap/dtc-vx-workflow_testing
+
+cd dtc-vx-workflow
+python3 ./tests/regression/run_regression.py \
+  --branch ${branch} \
+  --account ${account} \
+  --machine ${machine} \
+  --regression_dir ${regression_dir} \
+  --procs 8 \
+  --conda_loc $(cat conda_loc)
+```
+
+Add `--clone_https` if you do not have a GitHub SSH key set up on the machine.
+
 ## Running the Diff Utility
 
 To run the METplus diff utility, call the `run_diff.py` script,
