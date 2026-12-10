@@ -187,9 +187,19 @@ def gridstat_or_pointstat_ensprob(
     # FCST_<tool>_PROB_THRESH setting, so compute it once here.
     num_bins_m1=enscfg['NUM_ENS_BINS'] - 1
     prob_thresh=f"=={num_bins_m1}"
+    # Also verify the neighborhood/agreement-scale probability fields GenEnsProd produces: NEP is
+    # always produced, NMEP/EAS per their flags. Their field names embed the neighborhood size
+    # (genensprod.NBRHD_PROB_WIDTH) and, for NMEP, the smoother (ensemble.NMEP.METHOD/WIDTH).
+    nmepcfg=enscfg["NMEP"]
+    eascfg=enscfg["EAS"]
     var_list=make_ensprob_var_list(vx_config_dict, field_group, level=fcst_level,
                                    prob_thresh=prob_thresh,
-                                   neighborhood=(metplus_tool_camel_case == "GridStat"))
+                                   neighborhood=(metplus_tool_camel_case == "GridStat"),
+                                   nbrhd_width=int(cfg["genensprod"]["NBRHD_PROB_WIDTH"]),
+                                   do_nmep=bool(nmepcfg.get("FLAG_NMEP")),
+                                   do_eas=bool(eascfg.get("FLAG_EAS")),
+                                   nmep_method=nmepcfg.get("METHOD", "GAUSSIAN"),
+                                   nmep_width=int(nmepcfg.get("WIDTH", 1)))
 
     settings = {
         "metplus_tool_name": metplus_tool_name,
@@ -241,6 +251,18 @@ def gridstat_or_pointstat_ensprob(
     common_conf = os.path.join(cfg["user"]["METPLUS_CONF"], "common.conf")
     with Pool(processes=numprocs) as pool:
         pool.starmap(run_metplus, [(common_conf, fn) for fn in conf_files])
+
+    # ---------------------------------------------------------------------
+    # Create completion flag file.  This task runs once per cycle, so the
+    # flag file name contains the cycle date (YYYYMMDDHH).  Tasks that need
+    # this task's output for all cycles (e.g. the VCasT tasks) check for
+    # these flag files with ush/check_flag_file_presence.sh.
+    # ---------------------------------------------------------------------
+    flag_dir = Path(cfg["workflow"]["WFLOW_FLAG_FILES_DIR"])
+    flag_dir.mkdir(parents=True, exist_ok=True)
+    flag_file = flag_dir / \
+                f"{metplus_tool_camel_case}_ensprob_{met_filedir_name}_{cdate}_complete.txt"
+    flag_file.touch()
 
     lgr.info(f"{metplus_tool_camel_case}_ensprob completed successfully.")
 
