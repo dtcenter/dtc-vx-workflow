@@ -233,7 +233,11 @@ def genensprod_or_ensemblestat(
         fcst_level="all"
     if metplus_tool.upper() == "GENENSPROD":
         var_list=make_var_list(vx_config_dict,field_group,fcst_level,ens=True)
+        # NBRHD_PROB_WIDTH may be a single width or a list of widths; METplus takes a list as
+        # comma-separated values, and GenEnsProd then writes NEP/NMEP fields for each width.
         nbrhd_prob_width=taskcfg['NBRHD_PROB_WIDTH']
+        if isinstance(nbrhd_prob_width, (list, tuple)):
+            nbrhd_prob_width=', '.join(str(w) for w in nbrhd_prob_width)
         nbrhd_prob_shape=taskcfg['NBRHD_PROB_SHAPE']
         nbrhd_prob_thresh=taskcfg['NBRHD_PROB_VLD_THRESH']
     else:

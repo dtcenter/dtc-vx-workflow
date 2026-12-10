@@ -1459,7 +1459,10 @@ genensprod:
   # runs GenEnsProd (through METplus) on its share of the forecast hours (see
   # VX_NPROCS).
   NPROCS: !int '{{ verification.VX_NPROCS }}'
-  # Neighborhood settings for NEP and NMEP calculations
+  # Neighborhood settings for NEP and NMEP calculations.  NBRHD_PROB_WIDTH is the
+  # neighborhood width in grid points, either a single width (e.g. 27) or a list
+  # of widths (e.g. [9, 27]).  GenEnsProd writes NEP and NMEP fields for each
+  # width, and the ensprob tasks verify each of them.
   NBRHD_PROB_WIDTH: 27
   NBRHD_PROB_SHAPE: CIRCLE
   NBRHD_PROB_VLD_THRESH: 0.0

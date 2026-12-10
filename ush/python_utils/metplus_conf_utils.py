@@ -279,7 +279,8 @@ def render_metplus_confs(cfg,settings,template_fn,vx_leadhr_list,nprocs,extra=No
 
 def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=None,
                           neighborhood=True, nbrhd_width=None, do_nmep=False, do_eas=False,
-                          nmep_method="GAUSSIAN", nmep_width=1):
+                          nmep_method="GAUSSIAN", nmep_width=1, nmep_shape="CIRCLE",
+                          nmep_vld_thresh=0.0):
     """Render the FCST/OBS variable list for ensemble-probability (ensprob) verification of the
     ensemble-probability fields produced by GenEnsProd.
 
@@ -298,7 +299,21 @@ def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=
            - ENS_EAS  (when ``do_eas``)  -- ensemble agreement scale
            - ENS_NEP  (always)           -- neighborhood ensemble probability
            - ENS_NMEP (when ``do_nmep``) -- neighborhood maximum ensemble probability
-         These are emitted for both GridStat and PointStat.
+         These are emitted for both GridStat and PointStat. GenEnsProd writes one NEP and one
+         NMEP field per neighborhood width, so if ``nbrhd_width`` is a list, NEP and NMEP are
+         emitted once per width (in the order given); EAS is emitted once per threshold.
+
+    For NMEP in gridded verification (``neighborhood`` True, i.e. GridStat), the observation field
+    is given the same neighborhood maximum that GenEnsProd applied to each member, so that the
+    forecast and observation are compared on the same footing:
+
+        interp = { field = OBS; vld_thresh = {nmep_vld_thresh};
+                   type = [ { method = MAX; width = {width}; shape = {nmep_shape}; } ]; }
+
+    where ``width`` is that NMEP field's neighborhood width. The method is always MAX, because NMEP
+    is the neighborhood *maximum* ensemble probability; it is unrelated to ``nmep_method``, which is
+    the smoother GenEnsProd applies to the NMEP field afterward. PointStat gets no ``interp``
+    clause, since its observations are points rather than a field to take a neighborhood max over.
 
     A single running counter drives the ``VARn`` index so it stays contiguous starting at 1 even
     when the level/threshold filters skip entries.
@@ -312,7 +327,8 @@ def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=
         {fcst_name}_{level}_ENS_NEP_{thresh}_NBRHD{nbrhd_width**2}
         {fcst_name}_{level}_ENS_NMEP_{thresh}_NBRHD{nbrhd_width**2}_{nmep_method}{nmep_width}
 
-    where ``nbrhd_width`` is genensprod.NBRHD_PROB_WIDTH (e.g. 27 -> NBRHD729) and the NMEP smoother
+    where ``nbrhd_width`` is each width in genensprod.NBRHD_PROB_WIDTH (e.g. 27 -> NBRHD729)
+    and the NMEP smoother
     token is ``{nmep_method}{nmep_width}`` from ensemble.NMEP.METHOD/WIDTH (e.g. GAUSSIAN1).
 
     For accumulated fields the accumulation period is expected to be part of ``fcst_name`` already
@@ -418,7 +434,10 @@ def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=
         raise ValueError(
             "make_ensprob_var_list: nbrhd_width is required (e.g. genensprod.NBRHD_PROB_WIDTH) "
             "because NEP/NMEP field names embed the neighborhood size NBRHD{width**2}")
-    nbrhd_tag = f"_NBRHD{nbrhd_width ** 2}"
+    nbrhd_widths = [int(w) for w in
+                    (nbrhd_width if isinstance(nbrhd_width, (list, tuple)) else [nbrhd_width])]
+    if not nbrhd_widths:
+        raise ValueError("make_ensprob_var_list: nbrhd_width must contain at least one width")
     for entry in vx_config_dict[field_group]:
         lgr.debug(f"{entry=}")
         (fcstvar, obsvar, fcst_levels, obs_levels, fcst_threshes, obs_threshes,
@@ -428,21 +447,31 @@ def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=
                 continue
             level_obs = obs_levels[li]
             for ti, thresh_fcst in enumerate(fcst_threshes):
-                if thresh not in ("all", "none") and thresh != thresh_fcst:
-                    continue
                 thresh_name = thresh_fcst.replace("&&", ".and.").replace("||", ".or.")
-                for method in methods:
-                    if method == "ENS_EAS":
-                        name_suffix = f"ENS_EAS_{thresh_name}"
-                    elif method == "ENS_NEP":
-                        name_suffix = f"ENS_NEP_{thresh_name}{nbrhd_tag}"
-                    else:  # ENS_NMEP
-                        name_suffix = (f"ENS_NMEP_{thresh_name}{nbrhd_tag}"
-                                       f"_{nmep_method}{nmep_width}")
+                # (method, name suffix, obs options) for each field to verify at this threshold.
+                fields = []
+                if "ENS_EAS" in methods:
+                    fields.append(("ENS_EAS", f"ENS_EAS_{thresh_name}", [base_obs_opts]))
+                for width in nbrhd_widths:
+                    nbrhd_tag = f"_NBRHD{width ** 2}"
+                    fields.append(("ENS_NEP", f"ENS_NEP_{thresh_name}{nbrhd_tag}",
+                                   [base_obs_opts]))
+                    if "ENS_NMEP" in methods:
+                        nmep_obs_opts = [base_obs_opts]
+                        if neighborhood:
+                            nmep_obs_opts.append(
+                                f"interp = {{ field = OBS; vld_thresh = {nmep_vld_thresh}; "
+                                f"type = [ {{ method = MAX; width = {width}; "
+                                f"shape = {nmep_shape}; }} ]; }}")
+                        fields.append(("ENS_NMEP",
+                                       f"ENS_NMEP_{thresh_name}{nbrhd_tag}"
+                                       f"_{nmep_method}{nmep_width}",
+                                       nmep_obs_opts))
+                for _, name_suffix, obs_opts_list in fields:
                     i += 1
                     var_list += _emit_pair(
                         i, fcstvar, level_fcst, level_obs, obsvar, obs_threshes[ti],
-                        name_suffix, None, [base_obs_opts])
+                        name_suffix, None, obs_opts_list)
 
     return var_list
 

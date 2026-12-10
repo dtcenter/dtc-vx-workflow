@@ -189,17 +189,21 @@ def gridstat_or_pointstat_ensprob(
     prob_thresh=f"=={num_bins_m1}"
     # Also verify the neighborhood/agreement-scale probability fields GenEnsProd produces: NEP is
     # always produced, NMEP/EAS per their flags. Their field names embed the neighborhood size
-    # (genensprod.NBRHD_PROB_WIDTH) and, for NMEP, the smoother (ensemble.NMEP.METHOD/WIDTH).
+    # (each width in genensprod.NBRHD_PROB_WIDTH, which may be a single width or a list) and, for
+    # NMEP, the smoother (ensemble.NMEP.METHOD/WIDTH). In GridStat, the NMEP obs field gets a
+    # neighborhood maximum using ensemble.NMEP.SHAPE/VLD_THRESH.
     nmepcfg=enscfg["NMEP"]
     eascfg=enscfg["EAS"]
     var_list=make_ensprob_var_list(vx_config_dict, field_group, level=fcst_level,
                                    prob_thresh=prob_thresh,
                                    neighborhood=(metplus_tool_camel_case == "GridStat"),
-                                   nbrhd_width=int(cfg["genensprod"]["NBRHD_PROB_WIDTH"]),
+                                   nbrhd_width=cfg["genensprod"]["NBRHD_PROB_WIDTH"],
                                    do_nmep=bool(nmepcfg.get("FLAG_NMEP")),
                                    do_eas=bool(eascfg.get("FLAG_EAS")),
                                    nmep_method=nmepcfg.get("METHOD", "GAUSSIAN"),
-                                   nmep_width=int(nmepcfg.get("WIDTH", 1)))
+                                   nmep_width=int(nmepcfg.get("WIDTH", 1)),
+                                   nmep_shape=nmepcfg.get("SHAPE", "CIRCLE"),
+                                   nmep_vld_thresh=nmepcfg.get("VLD_THRESH", 0.0))
 
     settings = {
         "metplus_tool_name": metplus_tool_name,
