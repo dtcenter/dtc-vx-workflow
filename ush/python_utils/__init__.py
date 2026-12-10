@@ -47,3 +47,4 @@ from .ensmem_info import EnsmemInfo, get_ensmem_info
 from .duplicate_yaml_keys import find_duplicate_yaml_keys
 from .unknown_config_keys import find_unknown_config_keys
 from .vx_mask_files import check_vx_mask_settings, get_file_for_each_vx_mask
+from .wflow_git_info import WflowGitInfo, get_wflow_git_info

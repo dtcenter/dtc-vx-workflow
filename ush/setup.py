@@ -25,6 +25,7 @@ from python_utils import (
     check_vx_mask_settings,
     find_duplicate_yaml_keys,
     find_unknown_config_keys,
+    get_wflow_git_info,
 )
 
 from set_cycle_and_obs_timeinfo import (
@@ -1028,6 +1029,45 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
 
     # create experiment dir
     Path(exptdir).mkdir(parents=True)
+
+    #
+    # -----------------------------------------------------------------------
+    #
+    # Record the git version of the workflow clone with the experiment (in
+    # var_defns.yaml), so the code that generated it can be found later.
+    # If tracked files have uncommitted changes, also save those changes to
+    # a patch file in EXPTDIR, since the commit hash alone would not be
+    # enough to reproduce the code.  Jobs log the version they run with and
+    # warn if it differs from this one (see ush/set_job_env.sh).
+    #
+    # -----------------------------------------------------------------------
+    #
+    user_sect = expt_config["user"]
+    git_info = get_wflow_git_info(user_sect["HOMEdir"])
+    user_sect["WFLOW_GIT_HASH"] = git_info.hash
+    user_sect["WFLOW_GIT_BRANCH"] = git_info.branch
+    user_sect["WFLOW_GIT_DIRTY"] = git_info.dirty
+    user_sect["WFLOW_GIT_DIFF_FP"] = ""
+    if git_info.dirty:
+        diff_fp = Path(exptdir, "wflow_git_diff.patch")
+        diff_fp.write_text(git_info.diff, encoding="utf-8")
+        user_sect["WFLOW_GIT_DIFF_FP"] = str(diff_fp)
+        logger.warning(
+            dedent(
+                f"""
+                The workflow clone has uncommitted changes to tracked files.  They
+                have been saved, relative to commit {git_info.hash}, in:
+                  {diff_fp}"""
+            )
+        )
+    if git_info.untracked:
+        logger.warning(
+            "The workflow clone has untracked files, which are not recorded with the "
+            "experiment:\n  " + "\n  ".join(git_info.untracked)
+        )
+    if git_info.hash:
+        logger.info(f"Workflow version: {git_info.hash} (branch {git_info.branch})"
+                    + (", with uncommitted changes" if git_info.dirty else ""))
 
     #
     # -----------------------------------------------------------------------

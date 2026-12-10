@@ -91,7 +91,26 @@ Workflow Directories
    The path to the user's ``parm`` directory in their ``dtc-vx-workflow`` clone.
 
 ``METPLUS_CONF``: (Default: ``'{{ user.PARMdir }}/metplus'``)
-   The path to the directory where the user's final METplus configuration file resides. By default, METplus configuration files reside in ``dtc-vx-workflow/parm/metplus``. 
+   The path to the directory where the user's final METplus configuration file resides. By default, METplus configuration files reside in ``dtc-vx-workflow/parm/metplus``.
+
+Workflow Version
+--------------------------
+
+To help reproduce an experiment later, ``ush/setup.py`` records the git version of the ``dtc-vx-workflow`` clone that generated it in the experiment's ``var_defns.yaml`` file. These settings are set automatically and cannot be set in the user's configuration file. If the version cannot be determined (e.g., the clone is not a git repository or ``git`` is not available), they are left empty and a warning is logged.
+
+``WFLOW_GIT_HASH``:
+   The full hash of the commit checked out in the clone.
+
+``WFLOW_GIT_BRANCH``:
+   The name of the branch checked out in the clone, or ``HEAD`` if no branch is checked out.
+
+``WFLOW_GIT_DIRTY``:
+   Whether tracked files in the clone had uncommitted changes (staged or not) when the experiment was generated.
+
+``WFLOW_GIT_DIFF_FP``:
+   If ``WFLOW_GIT_DIRTY`` is true, the path to the file in the experiment directory (``wflow_git_diff.patch``) that contains those changes, relative to ``WFLOW_GIT_HASH``; otherwise, empty. To reproduce the code, check out ``WFLOW_GIT_HASH`` and run ``git apply`` on this file. Untracked files are not included, but a warning listing them is logged when the experiment is generated.
+
+Each job also logs the git version of the clone it runs with and warns if it differs from ``WFLOW_GIT_HASH``, e.g., because a different commit was checked out after the experiment was generated.
 
 .. _PlatformConfig:
 
