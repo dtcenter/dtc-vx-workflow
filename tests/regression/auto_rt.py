@@ -123,7 +123,10 @@ def run(args, github, regression_dir: Path):
         return
 
     # 3. The baseline must be current before PRs are compared to it. This also covers a
-    # baseline run that is in progress.
+    # baseline run that is in progress. If develop now holds exactly the code of a PR merge that
+    # matched the baseline, the baseline output is still valid and isn't rebuilt.
+    if reuse_baseline(args, regression_dir, pr_root) and args.dry_run:
+        return
     baseline_args = argparse.Namespace(**vars(args), promote=None, retry=False, conda_loc=None,
                                        clone_https=True)
     if ub.run(baseline_args, regression_dir) != ub.EXIT_CURRENT:
@@ -408,7 +411,10 @@ def submit_diff(args, regression_dir: Path, test_dir: Path):
     tested too). The job writes the exit status of run_diff.py to diff_exit."""
     info = read_info(test_dir)
     q = shlex.quote
-    baseline = (regression_dir / ub.BASELINE_LINK).resolve()
+    # Follow output.baseline one level only, to the output.<commit> it names: that directory may
+    # itself be a link to an earlier, identical baseline (see reuse_baseline)
+    link = regression_dir.absolute() / ub.BASELINE_LINK
+    baseline = link.parent / os.readlink(link)
     exit_file = test_dir / DIFF_EXIT_FILE
     script = test_dir / "diff_job.sh"
     script.write_text(f"""#!/bin/bash
@@ -560,6 +566,75 @@ def report(args, github, test_dir: Path):
         return
     if github.comment(info["pr"], body):
         finish(args, test_dir, overall, detail)
+
+
+def reuse_baseline(args, regression_dir: Path, pr_root: Path) -> bool:
+    """If develop has moved on to a commit whose files are identical to those of a tested PR merge
+    commit, and that test passed with output matching the current baseline, the baseline output
+    is valid for the new commit too. Then, instead of rebuilding the baseline, name the current
+    output after the new commit (develop/output.<new> -> the current output directory) and point
+    output.baseline at that. Return True if this was done (or would be, in a dry run)."""
+    state = ub.load_state(regression_dir)
+    baseline_sha = ub.get_baseline_commit(regression_dir)
+    if state.get("candidate") or not baseline_sha:
+        return False
+    develop_sha = ub.get_remote_head(True)
+    new_dir = regression_dir / BASELINE_BRANCH / f"output.{develop_sha[:7]}"
+    if develop_sha.startswith(baseline_sha) or new_dir.exists() or new_dir.is_symlink():
+        return False
+    baseline = (regression_dir / ub.BASELINE_LINK).resolve()
+
+    for test_dir in reversed(all_tests(pr_root)):
+        result_file, diff_job = test_dir / RESULT_FILE, test_dir / DIFF_JOB_FILE
+        if not (result_file.is_file() and diff_job.is_file()):
+            continue
+        # PASSED means every experiment completed and the diff found no differences
+        if (json.loads(result_file.read_text())["status"] != "PASSED"
+                or Path(json.loads(diff_job.read_text())["baseline"]).resolve() != baseline):
+            continue
+        info = read_info(test_dir)
+        if same_tree(test_dir / "dtc-vx-workflow", info.get("merge_sha"), develop_sha):
+            break
+    else:
+        return False
+
+    how = (f"{BASELINE_BRANCH} {develop_sha[:7]} has the same files as the merge commit"
+           f" {info['merge_sha']} tested for PR #{info['pr']} ({test_dir}), whose output matched"
+           f" the baseline {baseline_sha}")
+    if args.dry_run:
+        logging.log(NOTICE, f"DRY RUN: would reuse the baseline output for {develop_sha[:7]}: {how}")
+        return True
+    # A relative link (as output.baseline is) when the output is in the same directory
+    target = Path(baseline.name) if baseline.parent == new_dir.parent.resolve() else baseline
+    new_dir.symlink_to(target, target_is_directory=True)
+    ub.promote(new_dir, regression_dir)
+    if state.get("failed", {}).pop(develop_sha, None):
+        ub.save_state(regression_dir, state)
+    logging.log(NOTICE, f"New baseline without a rebuild: {how}. {new_dir} -> {target}")
+    return True
+
+
+def same_tree(clone: Path, merge_sha, develop_sha: str) -> bool:
+    """Whether commit develop_sha has exactly the files of merge_sha, compared by git tree hash.
+    develop_sha is fetched into the PR test's clone."""
+    if not merge_sha or not clone.is_dir():
+        return False
+    fetch = subprocess.run(["git", "-C", str(clone), "fetch", "--quiet", "origin", BASELINE_BRANCH],
+                           capture_output=True, text=True)
+    if fetch.returncode != 0:
+        logging.info(f"Could not fetch {BASELINE_BRANCH} into {clone}: {fetch.stderr.strip()}")
+        return False
+    trees = []
+    for sha in (merge_sha, develop_sha):
+        tree = subprocess.run(["git", "-C", str(clone), "rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}"],
+                              capture_output=True, text=True)
+        if tree.returncode != 0:
+            # e.g. develop moved again between ls-remote and fetch; check again next time
+            logging.info(f"Could not find commit {sha} in {clone}")
+            return False
+        trees.append(tree.stdout.strip())
+    logging.info(f"Tree of {merge_sha} ({clone}): {trees[0]}; tree of {develop_sha[:7]}: {trees[1]}")
+    return trees[0] == trees[1]
 
 
 def cancel(args, test_dir: Path) -> int:

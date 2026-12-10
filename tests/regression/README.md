@@ -213,7 +213,7 @@ Add `--clone_https` if you do not have a GitHub SSH key set up on the machine.
 
 1. Queues every open pull request labeled `run_RT`: it records a request to test the PR's current head commit, removes the label and comments on the PR. To test a PR again (e.g. after new commits are pushed), re-apply the label.
 2. Checks on the test run in progress, if there is one, and stops. Only one run (of a PR or of the baseline) is in progress at a time, so the batch queue is never flooded.
-3. Makes sure the baseline is current, launching a baseline run if it isn't. PRs wait until the baseline is current, since their output is compared to it.
+3. Makes sure the baseline is current, launching a baseline run if it isn't (unless the new develop commit was already tested as a PR; see **Skipping the baseline rebuild after a merge**). PRs wait until the baseline is current, since their output is compared to it.
 4. Launches the oldest queued request.
 
 When a PR's test run ends, `run_diff.py` compares its output to the baseline in a Slurm job, and the results are posted on the PR: whether every experiment completed, how many tests match the baseline, a table of the tests that differ, and where the output and diff log are. The test counts as in progress (so nothing else is launched) until the diff job ends. If the results can't be posted (e.g. GitHub is down), posting is retried on the next call. A run that stalled or timed out is reported without a diff, since it may still be writing output.
@@ -244,6 +244,12 @@ The queue is kept on disk, one directory per PR and one subdirectory per request
 The state of a request follows from which of these files exist: with no output directory it is waiting; with an output directory, it is running; with **run_result.json**, it is waiting for its diff job to be submitted, then being diffed (until **diff_exit** appears), and then reported; with **result.json**, it is done. Every request gets a fresh clone and builds a new conda installation, so changes to the conda environments are always tested; the clones take a few GB each, so remove old requests from time to time.
 
 Everything is logged to **{regression_dir}/logs/auto_rt.log**, and as with `update_baseline.py`, only events are printed (and so mailed by cron).
+
+#### Skipping the baseline rebuild after a merge
+
+Merging a PR moves develop on, which would normally mean rebuilding the baseline. That rebuild is skipped when the new commit's files are identical to those of a PR merge commit that was tested here, and whose test passed (every experiment completed and the output matched the current baseline). Then the existing baseline output is also the output of the new commit, so `auto_rt.py` links **develop/output.<new commit>** to the current baseline's output directory and points **output.baseline** at that link, and PR testing carries on without waiting.
+
+Identical files are checked by comparing git tree hashes, so this works for squash, merge and rebase merges. It only applies when nothing else was merged into develop in between and nothing was pushed to the PR after its test; otherwise the trees differ and the baseline is rebuilt as usual. A PR whose output differed from the baseline always triggers a rebuild. Since these links point at an earlier **develop/output.XXXXXXX** directory, don't delete that directory while the baseline still points at it, even indirectly (`readlink -f output.baseline` shows the real directory).
 
 #### GitHub token
 
