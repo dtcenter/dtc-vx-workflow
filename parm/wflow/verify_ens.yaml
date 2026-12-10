@@ -142,9 +142,9 @@ metatask_GenEnsProd_EnsembleStat_REFC_RETOP:
     walltime: "{{ genensprod.execution.walltime }}"
     dependency:
       and:
-        metataskdep_check_post_output: &check_post_output
+        metataskdep_check_for_fcst_files: &check_for_fcst_files
           attrs:
-            metatask: check_post_output_all_mems
+            metatask: check_for_fcst_files_all_mems
   task_run_MET_EnsembleStat_vx_#FIELD_GROUP#:
     <<: *task_GenEnsProd_MRMS
     attrs:
@@ -174,6 +174,8 @@ metatask_GenEnsProd_EnsembleStat_REFC_RETOP:
 metatask_GenEnsProd_EnsembleStat_SFC_UPA:
   var:
     FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
+    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
+    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }}_OBS_DIR; {% endif %}{% endfor %}'
   task_run_MET_GenEnsProd_vx_#FIELD_GROUP#: &task_GenEnsProd_SFC_UPA
     <<: *default_task_verify_ens
     attrs:
@@ -182,10 +184,10 @@ metatask_GenEnsProd_EnsembleStat_SFC_UPA:
     command: "&JOBSdir;/GENENSPROD_OR_ENSEMBLESTAT.sh"
     envars: &envars_GenEnsProd_SFC_UPA
       <<: *default_vars
-      OBS_DIR: '&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR;'
+      OBS_DIR: '#METAOBS_DIR#'
       FIELD_GROUP: '#FIELD_GROUP#'
       METPLUSTOOLNAME: 'GENENSPROD'
-      OBTYPE: '{{ verification.VX_OBTYPE_SFC_UPA }}'
+      OBTYPE: '#METAOBTYPE#'
       ACCUM_HH: '01'
       FCST_LEVEL: 'all'
       OMP_NUM_THREADS: '{{ genensprod.execution.threads }}'
@@ -193,8 +195,8 @@ metatask_GenEnsProd_EnsembleStat_SFC_UPA:
     nodes: '{{ verification_resources.execution.nodes }}:ppn={{ genensprod.NPROCS }}'
     walltime: "{{ genensprod.execution.walltime }}"
     dependency:
-      metataskdep_check_post_output:
-         <<: *check_post_output
+      metataskdep_check_for_fcst_files:
+         <<: *check_for_fcst_files
   task_run_MET_EnsembleStat_vx_#FIELD_GROUP#:
     <<: *task_GenEnsProd_SFC_UPA
     attrs:
@@ -216,7 +218,7 @@ metatask_GenEnsProd_EnsembleStat_SFC_UPA:
             shell: /bin/bash
           command: '&USHdir;/check_flag_file_presence.sh
             "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-            "{{ verification.VX_OBTYPE_SFC_UPA }}_nc_obs_*_ready.txt"
+            "#METAOBTYPE#_nc_obs_*_ready.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
         taskdep_genensprod:
           attrs:
@@ -370,6 +372,8 @@ metatask_GridStat_REFC_RETOP_ensprob:
 metatask_PointStat_SFC_UPA_ensmean:
   var:
     FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
+    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
+    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }}_OBS_DIR; {% endif %}{% endfor %}'
   task_run_MET_PointStat_vx_#FIELD_GROUP#_ensmean:
     <<: *default_task_verify_ens
     attrs:
@@ -378,10 +382,10 @@ metatask_PointStat_SFC_UPA_ensmean:
     command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT_ENSMEAN.sh"
     envars:
       <<: *default_vars
-      OBS_DIR: '&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR;'
+      OBS_DIR: '#METAOBS_DIR#'
       FIELD_GROUP: '#FIELD_GROUP#'
       METPLUSTOOLNAME: 'POINTSTAT'
-      OBTYPE: '{{ verification.VX_OBTYPE_SFC_UPA }}'
+      OBTYPE: '#METAOBTYPE#'
       ACCUM_HH: '01'
       FCST_LEVEL: 'all'
     memory: '{{ pointstat_ensmean.execution.memory }}'
@@ -398,6 +402,8 @@ metatask_PointStat_SFC_UPA_ensmean:
 metatask_PointStat_SFC_UPA_ensprob:
   var:
     FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
+    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
+    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA"] %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }}_OBS_DIR; {% endif %}{% endfor %}'
   task_run_MET_PointStat_vx_#FIELD_GROUP#_ensprob:
     <<: *default_task_verify_ens
     attrs:
@@ -406,10 +412,10 @@ metatask_PointStat_SFC_UPA_ensprob:
     command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT_ENSPROB.sh"
     envars:
       <<: *default_vars
-      OBS_DIR: '&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR;'
+      OBS_DIR: '#METAOBS_DIR#'
       FIELD_GROUP: '#FIELD_GROUP#'
       METPLUSTOOLNAME: 'POINTSTAT'
-      OBTYPE: '{{ verification.VX_OBTYPE_SFC_UPA }}'
+      OBTYPE: '#METAOBTYPE#'
       ACCUM_HH: '01'
       FCST_LEVEL: 'all'
     memory: '{{ pointstat_ensprob.execution.memory }}'

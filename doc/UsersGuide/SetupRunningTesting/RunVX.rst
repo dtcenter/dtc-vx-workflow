@@ -640,7 +640,7 @@ The VX (meta)tasks in the ``verify_*.yaml`` taskgroup files are described in det
 <VXWorkflowTasksTable>`.  They are organized as follows.
 
 The (meta)tasks in ``verify_pre.yaml`` each
-operate on a single observation (obs) type (except for ``metatask_check_post_output_all_mems``, which operates on the
+operate on a single observation (obs) type (except for ``metatask_check_for_fcst_files_all_mems``, which operates on the
 forecast(s) and checks for the presence of all necessary forecast files), while the ones in ``verify_det.yaml``
 and ``verify_ens.yaml`` operate on one or more verification field groups.  A verification field group
 represents one or more meteorologial fields that are operated on (e.g. verified) together in a single
@@ -671,10 +671,10 @@ fields they include are given in :numref:`Table %s <VXFieldGroupDescsTable>`.
      - MRMS
      - Echo top
    * - SFC
-     - NDAS or GDAS (see ``VX_OBTYPE_SFC_UPA``)
+     - NDAS or GDAS (see ``VX_OBTYPE_BY_FIELD_GROUP``)
      - Various surface and near-surface fields (e.g. at the surface, 2 m, 10 m, etc)
    * - UPA
-     - NDAS or GDAS (see ``VX_OBTYPE_SFC_UPA``)
+     - NDAS or GDAS (see ``VX_OBTYPE_BY_FIELD_GROUP``)
      - Various upper-air fields (e.g. at 800 mb, 500 mb, etc)
    * - AOD
      - AERONET
@@ -707,18 +707,25 @@ associated with the :term:`NOHRSC` obs type and the ``'ASNOW'`` field group.  Us
 summer period for which ``ASNOW`` is not relevant.
 
 The ``SFC`` and ``UPA`` field groups can be verified against either :term:`NDAS` obs (the default;
-regional, covering North America) or :term:`GDAS` obs (global), as specified by ``VX_OBTYPE_SFC_UPA``
-in the ``verification:`` section of ``config.yaml``.  For example, to verify a global forecast, set:
+regional, covering North America) or :term:`GDAS` obs (global), as specified by
+``VX_OBTYPE_BY_FIELD_GROUP`` in the ``verification:`` section of ``config.yaml``.  ``SFC`` and
+``UPA`` can use different obs types.  For example, to verify a global forecast against GDAS obs,
+set:
 
 .. code-block:: console
 
-   VX_OBTYPE_SFC_UPA: 'GDAS'
+   VX_OBTYPE_BY_FIELD_GROUP:
+     SFC: 'GDAS'
+     UPA: 'GDAS'
+
+Since ``VX_OBTYPE_BY_FIELD_GROUP`` is merged with its default, a field group left out of it keeps
+its default obs type; e.g. setting only ``SFC: 'GDAS'`` leaves ``UPA`` verified against NDAS obs.
 
 With GDAS obs, the ``SFC`` field group is by default verified against both land surface (ADPSFC) and
 marine surface (SFCSHP) obs.  To use only land surface obs, set ``VX_GDAS_SFC_INCLUDE_SFCSHP: false``
 in the ``verification:`` section of ``config.yaml``.
 
-Only the tasks for the selected obs type are included in the Rocoto XML.  Note that GDAS obs are
+Only the tasks for the selected obs types are included in the Rocoto XML.  Note that GDAS obs are
 available less often than NDAS obs (see ``GDAS_OBS_AVAIL_INTVL_HRS`` and ``NDAS_OBS_AVAIL_INTVL_HRS``).
 ``VX_FCST_OUTPUT_INTVL_HRS`` should be chosen so that the forecast output times line up with the
 times at which the obs are available; otherwise, the verification tasks will treat the forecast output
@@ -1017,14 +1024,14 @@ The METplus verification tasks and metatasks that are included by default in ``v
        and ``OBS_NDAS_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
        from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
        in the workflow only if ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and
-       ``VX_OBTYPE_SFC_UPA`` is ``'NDAS'``.
+       ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'NDAS'``.
 
    * - :bolditalic:`task_get_obs_gdas` (``get_obs.yaml``)
      - Checks for existence of staged :term:`GDAS` obs files at locations specified by ``GDAS_OBS_DIR``
        and ``OBS_GDAS_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
        from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
        in the workflow only if ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and
-       ``VX_OBTYPE_SFC_UPA`` is ``'GDAS'``.
+       ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'GDAS'``.
 
    * - :bolditalic:`task_get_obs_aeronet` (``get_obs.yaml``)
      - Checks for existence of staged :term:`AERONET` obs files at locations specified by ``AERONET_OBS_DIR``
@@ -1040,11 +1047,11 @@ The METplus verification tasks and metatasks that are included by default in ``v
 
    * - :bolditalic:`task_run_MET_Pb2nc_obs_NDAS` (``preprocessing.yaml``)
      - Converts NDAS obs prepbufr files to NetCDF format.  This task is included in the workflow only if
-       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_SFC_UPA`` is ``'NDAS'``.
+       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'NDAS'``.
 
    * - :bolditalic:`task_run_MET_Pb2nc_obs_GDAS` (``preprocessing.yaml``)
      - Converts GDAS obs prepbufr files to NetCDF format.  This task is included in the workflow only if
-       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_SFC_UPA`` is ``'GDAS'``.
+       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'GDAS'``.
 
    * - :bolditalic:`metatask_ASCII2nc_obs` (``preprocessing.yaml``)
      - Set of tasks that convert observations in ASCII text format to NetCDF files that can be processed by
@@ -1078,10 +1085,10 @@ The METplus verification tasks and metatasks that are included by default in ``v
        PM 2.5 and PM10. This metatask is included in the workflow only if ``'PM25'`` or ``'PM10'`` is included in
        ``VX_FIELD_GROUPS``.
 
-   * - :bolditalic:`metatask_check_post_output_all_mems` (``preprocessing.yaml``)
+   * - :bolditalic:`metatask_check_for_fcst_files_all_mems` (``preprocessing.yaml``)
      - Set of tasks that ensure that the post-processed forecast files required for verification exist in
        the locations specified by ``VX_FCST_INPUT_BASEDIR``, ``FCST_SUBDIR_TEMPLATE``, and ``FCST_FN_TEMPLATE``.
-       In Rocoto, the tasks under this metatask are named ``check_post_output_mem{mem_indx}``, where ``{mem_indx}``
+       In Rocoto, the tasks under this metatask are named ``check_for_fcst_files_mem{mem_indx}``, where ``{mem_indx}``
        is the index of the ensemble forecast member.  This takes on the values ``001``, ``002``, ... for an
        ensemble of forecasts or just ``000`` for a single deterministic forecast.  This metatask is included
        in the workflow if at least one other verification task or metatask is included.

@@ -44,10 +44,21 @@ user:
   # PARMdir: 
   # The path to the user's parm directory in their vx workflow clone.
   # 
-  # METPLUS_CONF: 
-  # The path to the user's final METplus configuration file. By default, 
-  # METplus configuration files reside in parm/metplus.
-  #  
+  # METPLUS_PARMdir:
+  # The directory containing the METplus files needed by the workflow.
+  # These consist of:
+  # - The file common.conf, containing the settings that all the METplus
+  #   tools share.
+  # - The Jinja templates of the METplus config files (in the
+  #   conf_templates directory).
+  # - The verification masks that come with the workflow (in the vx_masks
+  #   directory).
+  #
+  # METPLUS_COMMON_CONF:
+  # The path to the METplus common config file, i.e. the file containing
+  # settings shared by all the METplus tools.  The workflow passes it to
+  # METplus before each tool's own config file.
+  #
   #-----------------------------------------------------------------------
   MACHINE: "BIG_COMPUTER"
   ACCOUNT: ""
@@ -57,7 +68,8 @@ user:
   SCRIPTSdir: '{{ user.HOMEdir }}/scripts'
   JOBSdir: '{{ user.HOMEdir }}/jobs'
   PARMdir: '{{ user.HOMEdir }}/parm'
-  METPLUS_CONF: '{{ user.PARMdir }}/metplus'
+  METPLUS_PARMdir: '{{ user.PARMdir }}/metplus'
+  METPLUS_COMMON_CONF: '{{ user.METPLUS_PARMdir }}/common.conf'
 
 #----------------------------
 # PLATFORM config parameters
@@ -707,7 +719,7 @@ verification_resources:
         walltime: 00:30:00
       obs:
         walltime: 00:10:00
-    check_post_output:
+    check_for_fcst_files:
       walltime: 00:30:00
 
 #----------------------------
@@ -730,30 +742,46 @@ verification:
   #
   VX_FIELD_GROUPS: [ "APCP", "REFC", "RETOP", "SFC", "UPA" ]
   #
-  # VX_OBTYPE_SFC_UPA:
-  # The type of observations to use for verifying the surface (SFC) and
-  # upper-air (UPA) field groups.  Valid values are:
+  # VX_OBTYPE_BY_FIELD_GROUP:
+  # The type of observations to use for verifying each field group.  The
+  # keys are field groups and the values obs types.  A field group that can
+  # be verified against more than one obs type (a multi-obs-capable field
+  # group) must have an entry; one that can be verified against only one (a
+  # single-obs-capable field group) may also have one, but its value must
+  # then be that obs type.  The allowed obs types of each field group are
+  # those listed for it in VALID_OBTYPES_BY_VALID_FG in
+  # ush/python_utils/vx_field_groups.py.  ush/experiment.jsonschema allows
+  # the same values (a unit test checks that the two match), so a config
+  # with any other value is rejected.  The multi-obs-capable field groups are:
   #
-  #   * "NDAS": NAM Data Assimilation System prepbufr obs (regional, North
-  #     America).
-  #   * "GDAS": Global Data Assimilation System prepbufr obs (global).
+  #   * SFC (surface): Surface fields may be verified against either "NDAS"
+  #     (NAM Data Assimilation System prepbufr obs, regional, North America)
+  #     or "GDAS" (Global Data Assimilation System prepbufr obs, global).
   #
-  # Only the obs of the type selected here are retrieved and processed, and
-  # only they are used in the SFC and UPA verification tasks.  The interval
-  # at which each obs type is available is set by NDAS_OBS_AVAIL_INTVL_HRS
-  # and GDAS_OBS_AVAIL_INTVL_HRS, respectively.
+  #   * UPA (upper air): Upper air fields may be verified against either
+  #     "NDAS" or "GDAS" obs.
   #
-  VX_OBTYPE_SFC_UPA: "NDAS"
+  # Since a user config's VX_OBTYPE_BY_FIELD_GROUP is merged with this
+  # default, it only needs entries for the field groups whose obs types
+  # differ from the ones here.  Entries for field groups not in
+  # VX_FIELD_GROUPS are allowed; they must still meet the rules above but
+  # are otherwise not used.  Only the obs of the types used are retrieved
+  # and processed.  The interval at which each obs type is available is set
+  # by <OBTYPE>_OBS_AVAIL_INTVL_HRS (e.g. NDAS_OBS_AVAIL_INTVL_HRS).
+  #
+  VX_OBTYPE_BY_FIELD_GROUP:
+    SFC: "NDAS"
+    UPA: "NDAS"
   #
   # VX_GDAS_SFC_INCLUDE_SFCSHP:
   # Whether to verify the surface (SFC) field group against marine surface
   # (SFCSHP: ship, buoy, and other marine platform) observations as well as
-  # land surface (ADPSFC) observations.  This applies only if
-  # VX_OBTYPE_SFC_UPA is "GDAS" (the GDAS PB2NC task keeps all message
-  # types, including SFCSHP); with NDAS obs, only ADPSFC obs are used.  If
-  # true, MET computes the statistics separately for each of the two
-  # message types, and the output file names contain "ADPSFC-SFCSHP"
-  # instead of "ADPSFC".
+  # land surface (ADPSFC) observations.  This applies only if SFC is
+  # verified against GDAS obs (see VX_OBTYPE_BY_FIELD_GROUP), since the GDAS
+  # PB2NC task keeps all message types, including SFCSHP; with NDAS obs,
+  # only ADPSFC obs are used.  If true, MET computes the statistics
+  # separately for each of the two message types, and the output file names
+  # contain "ADPSFC-SFCSHP" instead of "ADPSFC".
   #
   VX_GDAS_SFC_INCLUDE_SFCSHP: true
   #
@@ -782,17 +810,6 @@ verification:
   # VX_ASNOW_ACCUMS_HRS will be ignored.
   #
   VX_ASNOW_ACCUMS_HRS: [ 6, 24 ]
-  #
-  # VX_CONFIG_[DET|ENS]_FN:
-  # Names of configuration files for deterministic and ensemble verification
-  # that specify the field groups, field names, levels, and (if applicable)
-  # thresholds for which to run verification.  These are relative to the
-  # directory METPLUS_CONF in which the METplus config templates are
-  # located.  They may include leading relative paths before the file
-  # names, e.g. "some_dir/another_dir/vx_config_det.yaml".
-  #
-  VX_CONFIG_DET_FN: 'vx_configs/vx_config_det.yaml'
-  VX_CONFIG_ENS_FN: 'vx_configs/vx_config_ens.yaml'
   #
   # VX_OUTPUT_BASEDIR:
   # Template for base (i.e. top-level) directory in which METplus will place
@@ -1205,30 +1222,49 @@ verification:
   #
   # NUM_MISSING_FCST_FILES_MAX:
   # For verification tasks that need forecast data, this specifies the
-  # maximum number of post-processed forecast files that may be missing. 
-  # If more than this number are missing, the verification task will exit
-  # with an error.
+  # maximum number of forecast files that may be missing.  If more than
+  # this number are missing, the verification task will exit with an
+  # error.
   #
   NUM_MISSING_FCST_FILES_MAX: 0
 
   # VX_MASKS:
   # Names of the verification masks, i.e. the regions to verify over.  The
   # workflow does not check that each region overlaps the forecast domain.
-  # For each name, the workflow uses the file <name>.poly or <name>.nc in
-  # the first of the following directories that contains one:
+  # VX_MASKS may not be empty.  Each name must be one of the following,
+  # which are checked in this order:
   #
-  # - VX_MASK_DIR (if set)
-  # - parm/metplus/vx_masks, which contains the masks that come with the
-  #   workflow
-  # - share/met/poly in the MET installation (MET_INSTALL_DIR), which
-  #   contains the masks that come with MET; see
-  #   https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/appendixB.html#grids
+  # - FULL, the whole verification domain.
   #
-  # A .poly file lists the latitudes and longitudes of the vertices of a
-  # polygon, and a .nc file contains a gridded mask, e.g. one made by MET's
-  # gen_vx_mask tool.  A directory may not contain both files for a mask.
+  # - The name of a mask file.  The workflow uses the file <name>.poly or
+  #   <name>.nc in the first of the following directories that contains one:
   #
-  VX_MASKS: []
+  #   - VX_MASK_DIR (if set)
+  #   - parm/metplus/vx_masks, which contains the masks that come with the
+  #     workflow
+  #   - share/met/poly in the MET installation (MET_INSTALL_DIR), which
+  #     contains the masks that come with MET; see
+  #     https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/appendixB.html#grids
+  #
+  #   A .poly file lists the latitudes and longitudes of the vertices of a
+  #   polygon, and a .nc file contains a gridded mask, e.g. one made by
+  #   MET's gen_vx_mask tool.  A directory may not contain both files for a
+  #   mask.
+  #
+  # - The name of a grid built into MET, e.g. the NCEP grid G212, in which
+  #   case the region is the area of that grid.  The workflow uses MET's
+  #   gen_vx_mask tool to check that MET knows the grid.
+  #
+  # FULL and the names of the grids built into MET are reserved: no mask
+  # file in VX_MASK_DIR or parm/metplus/vx_masks may have one of these
+  # names.
+  #
+  # Grid-Stat, Point-Stat and Ensemble-Stat verify over each region
+  # separately.  MODE takes only one region, so it uses only the first grid
+  # and the first mask file in VX_MASKS, and verifies over the area where
+  # they overlap (see parm/metplus/conf_templates/MODE.conf).
+  #
+  VX_MASKS: ['FULL']
 
   # VX_MASK_DIR:
   # Directory containing the user's own verification mask files (see

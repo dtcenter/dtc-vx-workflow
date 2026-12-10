@@ -25,6 +25,10 @@ from python_utils import (
     check_vx_mask_settings,
     find_duplicate_yaml_keys,
     find_unknown_config_keys,
+    get_obtype_for_each_valid_fg,
+    get_obtypes_used_in_expt,
+    get_valid_fgs,
+    get_valid_obtypes,
 )
 
 from set_cycle_and_obs_timeinfo import (
@@ -169,6 +173,18 @@ def check_bad_settings(cfg):
     # VX_MASK has been renamed to VX_MASKS.
     if "VX_MASK" in (cfg.get("verification") or {}):
         msg+="verification:VX_MASK has been renamed to verification:VX_MASKS\n"
+    # VX_OBTYPE_SFC_UPA has been replaced by VX_OBTYPE_BY_FIELD_GROUP.
+    if "VX_OBTYPE_SFC_UPA" in (cfg.get("verification") or {}):
+        msg+="verification:VX_OBTYPE_SFC_UPA has been replaced by\n"
+        msg+="verification:VX_OBTYPE_BY_FIELD_GROUP; e.g. replace\n"
+        msg+="  VX_OBTYPE_SFC_UPA: GDAS\n"
+        msg+="with\n"
+        msg+="  VX_OBTYPE_BY_FIELD_GROUP:\n"
+        msg+="    SFC: GDAS\n"
+        msg+="    UPA: GDAS\n"
+    # METPLUS_CONF has been renamed to METPLUS_PARMdir.
+    if "METPLUS_CONF" in (cfg.get("user") or {}):
+        msg+="user:METPLUS_CONF has been renamed to user:METPLUS_PARMdir\n"
     for section, sect_cfg in cfg.items():
         if isinstance(sect_cfg, dict) and "TASKS" in sect_cfg:
             msg+=f"{section}:TASKS has been renamed to {section}:NPROCS\n"
@@ -310,6 +326,36 @@ def check_for_unknown_keys(user_config_path, default_config_path, machine_file):
         )
 
 
+def check_config_against_schema(expt_config, ushdir, stage):
+    """Validate the experiment config, without its ``rocoto`` section, against the schema in
+    ``experiment.jsonschema``.
+
+    If the config is not valid, the uwtools validate() function logs each error found (the
+    setting and why its value is not valid), and this function logs an error message and exits
+    with status 1.
+
+    Args:
+        expt_config (uwtools.api.config.YAMLConfig): The experiment config.
+        ushdir (str or Path): Path to the ``ush`` directory, which contains the schema file.
+        stage (str): When the validation is done (e.g. ``"before the settings are used"``),
+            included in the error message.
+    """
+    # Make a separate copy of the YAMLConfig object containing the experiment
+    # configuration so that it can be changed without affecting expt_config
+    # (since below, the rocoto: section is removed).
+    config_to_validate = get_yaml_config(config=expt_config.data)
+    # Remove the rocoto: section from the copy, because the schema does not
+    # cover it (uwtools checks it against its own Rocoto schema when it
+    # writes the workflow XML file).
+    del config_to_validate["rocoto"]
+    schema = Path(ushdir) / "experiment.jsonschema"
+    # Use uwtools's validate() function to validate the config against the
+    # schema.  Exit experiment generation if validation fails.
+    if not validate(schema_file=schema, config_data=config_to_validate):
+        logging.error(f"Experiment configuration is not valid against schema ({stage})")
+        sys.exit(1)
+
+
 def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # pylint: disable=too-many-statements
     """Validates user-provided configuration settings and derives
@@ -393,6 +439,13 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # or removed get the more specific messages printed there.)
     machine_file = Path(ushdir) / "machine" / f"{expt_config['user']['MACHINE'].lower()}.yaml"
     check_for_unknown_keys(user_config_fp, default_config_fp, machine_file)
+
+    # Validate the config against the schema before any of its settings are
+    # used, so that an invalid value (e.g. a quoted boolean such as "false",
+    # which Python treats as true) is reported here rather than causing a
+    # misleading error or wrong behavior later.  The config is validated
+    # again at the end of this function, after it has been modified.
+    check_config_against_schema(expt_config, ushdir, "before the settings are used")
 
     #
     # -----------------------------------------------------------------------
@@ -518,7 +571,11 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # a problem with a given mask (e.g. its file is missing, or a directory
     # contains both a .poly and a .nc file for it), it is reported during
     # experiment generation rather than later when a verification task runs.
-    check_vx_mask_settings(expt_config)
+    # If the workflow contains MODE tasks, also warn if MODE will ignore some
+    # of the masks (MODE takes at most one grid and one mask file).
+    check_vx_mask_settings(
+        expt_config,
+        mode_tasks_in_wflow=rocoto_tasks_contain(rocoto_tasks, "task_run_MODE_"))
 
     def _remove_tag(tasks, tag, only_if_empty=False):
         """Remove the given XML tag from all the tasks in the workflow, or, if only_if_empty is
@@ -614,6 +671,18 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # -----------------------------------------------------------------------
     #
     vx_config = expt_config["verification"]
+
+    # Complete VX_OBTYPE_BY_FIELD_GROUP so that it has an entry for every
+    # valid field group, not just the multi-obs-capable ones (those that can
+    # be verified against more than one obs type) and not just the ones to
+    # verify in this experiment.  Its existing entries are kept as they are
+    # (after being checked), and an entry is added for each field group that
+    # has none, giving it that field group's only possible obs type (see
+    # python_utils/vx_field_groups.py).  This lets the workflow YAML files,
+    # which are rendered at the end of this function, look up the obs type
+    # of any field group to verify.
+    vx_config["VX_OBTYPE_BY_FIELD_GROUP"] = get_obtype_for_each_valid_fg(vx_config)
+
     vx_fcst_output_intvl_hrs = vx_config["VX_FCST_OUTPUT_INTVL_HRS"]
     vx_fcst_output_intvl_dt = datetime.timedelta(hours=vx_fcst_output_intvl_hrs)
 
@@ -780,128 +849,161 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     #
     # -----------------------------------------------------------------------
     #
-    vx_field_groups_all_by_obtype = {}
-    vx_metatasks_all_by_obtype = {}
+    # Get the valid field groups (fgs) and the valid obs types (see
+    # python_utils/vx_field_groups.py).
+    valid_fgs = get_valid_fgs()
+    valid_obtypes = get_valid_obtypes()
 
-    vx_field_groups_all_by_obtype["CCPA"] = ["APCP"]
-    vx_metatasks_all_by_obtype["CCPA"] = [
-        "task_get_obs_ccpa",
-        "metatask_PcpCombine_APCP_all_accums_obs_CCPA",
-        "metatask_PcpCombine_APCP_all_accums_all_mems",
-        "metatask_GridStat_APCP_all_accums_all_mems",
-        "metatask_GenEnsProd_EnsembleStat_APCP_all_accums",
-        "metatask_GridStat_APCP_all_accums_ensmean",
-        "metatask_GridStat_APCP_all_accums_ensprob",
-    ]
+    # Set the Rocoto (meta)tasks needed by each valid obs type.  Currently,
+    # these consist of the obs type's retrieval and obs preprocessing tasks.
+    # These tasks will be excluded from the workflow if the obs type is not
+    # used.
+    metatasks_for_each_valid_obtype = {}
+    for obtype in valid_obtypes:
+        if obtype == "CCPA":
+            metatasks = ["task_get_obs_ccpa",
+                         "metatask_PcpCombine_APCP_all_accums_obs_CCPA"]
+        elif obtype == "NOHRSC":
+            metatasks = ["task_get_obs_nohrsc",
+                         "metatask_PcpCombine_ASNOW_all_accums_obs_NOHRSC"]
+        elif obtype == "MRMS":
+            metatasks = ["task_get_obs_mrms"]
+        elif obtype == "NDAS":
+            metatasks = ["task_get_obs_ndas", "task_run_MET_Pb2nc_obs_NDAS"]
+        elif obtype == "GDAS":
+            metatasks = ["task_get_obs_gdas", "task_run_MET_Pb2nc_obs_GDAS"]
+        elif obtype == "AERONET":
+            metatasks = ["task_get_obs_aeronet"]
+        elif obtype == "AIRNOW":
+            metatasks = ["task_get_obs_airnow"]
+        elif obtype == "GOESAOD":
+            metatasks = ["task_get_obs_goes_aod", "task_run_MET_Point2Grid_GOESAOD"]
+        elif obtype == "GOESADP":
+            metatasks = ["task_get_obs_goes_adp", "task_run_MET_Point2Grid_GOESAOD"]
+        else:
+            raise ValueError(
+                "A list of (meta)tasks has not been specified for the "
+                f"following valid obs type: {obtype}")
+        metatasks_for_each_valid_obtype[obtype] = metatasks
 
-    vx_field_groups_all_by_obtype["NOHRSC"] = ["ASNOW"]
-    vx_metatasks_all_by_obtype["NOHRSC"] = [
-        "task_get_obs_nohrsc",
-        "metatask_PcpCombine_ASNOW_all_accums_obs_NOHRSC",
-        "metatask_PcpCombine_ASNOW_all_accums_all_mems",
-        "metatask_GridStat_ASNOW_all_accums_all_mems",
-        "metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums",
-        "metatask_GridStat_ASNOW_all_accums_ensmean",
-        "metatask_GridStat_ASNOW_all_accums_ensprob",
-    ]
+    # Set the Rocoto (meta)tasks needed by each valid field group.  These
+    # consist of
+    # the field group's forecast preprocessing and verification tasks (which
+    # are the same regardless of the obs type the field group is verified
+    # against).  A (meta)task that verifies more than one field group (e.g.
+    # REFC and RETOP) is listed under each of them.  An empty list means that
+    # the field group has no (meta)tasks other than those of its obs types and
+    # those that clean_rocoto_dict() removes.  The (meta)tasks of a given field
+    # group are removed from the workflow if that field group is not to be
+    # verified, unless a field group to verify also needs them (e.g. if REFC
+    # is to be verified but RETOP not, then all (meta)tasks common to both are
+    # kept in the workflow).
+    metatasks_for_each_valid_fg = {}
+    for fg in valid_fgs:
+        if fg == "APCP":
+            metatasks = ["metatask_PcpCombine_APCP_all_accums_all_mems",
+                         "metatask_GridStat_APCP_all_accums_all_mems",
+                         "metatask_GenEnsProd_EnsembleStat_APCP_all_accums",
+                         "metatask_GridStat_APCP_all_accums_ensmean",
+                         "metatask_GridStat_APCP_all_accums_ensprob"]
+        elif fg == "ASNOW":
+            metatasks = ["metatask_PcpCombine_ASNOW_all_accums_all_mems",
+                         "metatask_GridStat_ASNOW_all_accums_all_mems",
+                         "metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums",
+                         "metatask_GridStat_ASNOW_all_accums_ensmean",
+                         "metatask_GridStat_ASNOW_all_accums_ensprob"]
+        elif fg == "REFC":
+            metatasks = ["metatask_GridStat_REFC_RETOP_all_mems"]
+        elif fg == "RETOP":
+            metatasks = ["metatask_GridStat_REFC_RETOP_all_mems"]
+        elif fg == "SFC":
+            metatasks = ["metatask_PointStat_SFC_UPA_ensmean",
+                         "metatask_PointStat_SFC_UPA_ensprob"]
+        elif fg == "UPA":
+            metatasks = ["metatask_PointStat_SFC_UPA_ensmean",
+                         "metatask_PointStat_SFC_UPA_ensprob"]
+        elif fg == "AOD":
+            metatasks = []
+        elif fg == "PM25":
+            metatasks = []
+        elif fg == "PM10":
+            metatasks = []
+        elif fg == "GOESAOD":
+            metatasks = []
+        elif fg == "GOESADP":
+            metatasks = []
+        else:
+            raise ValueError(
+                "A list of (meta)tasks has not been specified for the "
+                f"following valid field group: {fg}")
+        metatasks_for_each_valid_fg[fg] = metatasks
 
-    vx_field_groups_all_by_obtype["MRMS"] = ["REFC", "RETOP"]
-    vx_metatasks_all_by_obtype["MRMS"] \
-    = ["task_get_obs_mrms",
-       "metatask_GridStat_REFC_RETOP_all_mems"]
+    # Get the field groups to verify in this experiment.
+    fgs_to_verify = vx_config["VX_FIELD_GROUPS"]
 
-    # The SFC and UPA field groups are verified against either NDAS or GDAS
-    # obs, as specified by VX_OBTYPE_SFC_UPA.  The obs type not selected gets
-    # no field groups, so its tasks are removed from the workflow.  (The
-    # SFC/UPA ensemble mean and probabilistic PointStat metatasks are used
-    # with either obs type, so they are handled separately below.)
-    vx_obtype_sfc_upa = vx_config["VX_OBTYPE_SFC_UPA"]
-    for obtype in ["NDAS", "GDAS"]:
-        vx_field_groups_all_by_obtype[obtype] \
-        = ["SFC", "UPA"] if obtype == vx_obtype_sfc_upa else []
+    # Get the obs types used in this experiment.
+    obtypes_used_in_expt = get_obtypes_used_in_expt(vx_config)
 
-    # VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, since it is used as a
-    # condition in the METplus config templates, in which a string such as
-    # "false" would count as true.
-    include_sfcshp = vx_config["VX_GDAS_SFC_INCLUDE_SFCSHP"]
-    if not isinstance(include_sfcshp, bool):
-        raise ValueError(
-            "verification:VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, i.e. "
-            f"true or false (without quotes), but it is set to {include_sfcshp!r} "
-            f"(type {type(include_sfcshp).__name__})")
-
-    vx_metatasks_all_by_obtype["NDAS"] \
-    = ["task_get_obs_ndas",
-       "task_run_MET_Pb2nc_obs_NDAS",
-    ]
-
-    vx_metatasks_all_by_obtype["GDAS"] \
-    = ["task_get_obs_gdas",
-       "task_run_MET_Pb2nc_obs_GDAS",
-    ]
-
-    vx_field_groups_all_by_obtype["AERONET"] = ["AOD"]
-    vx_metatasks_all_by_obtype["AERONET"] \
-    = ["task_get_obs_aeronet"]
-
-    vx_field_groups_all_by_obtype["AIRNOW"] = ["PM25", "PM10"]
-    vx_metatasks_all_by_obtype["AIRNOW"] \
-    = ["task_get_obs_airnow"]
-
-    vx_field_groups_all_by_obtype["GOESAOD"] = ["GOESAOD"]
-    vx_metatasks_all_by_obtype["GOESAOD"] \
-    = ["task_get_obs_goes_aod","task_run_MET_Point2Grid_GOESAOD"]
-
-    vx_field_groups_all_by_obtype["GOESADP"] = ["GOESADP"]
-    vx_metatasks_all_by_obtype["GOESADP"] \
-    = ["task_get_obs_goes_adp","task_run_MET_Point2Grid_GOESAOD"]
-
-    # If there are no field groups specified for verification, remove those
-    # tasks that are common to all observation types.
-    vx_field_groups = vx_config["VX_FIELD_GROUPS"]
-    if not vx_field_groups:
-        metatask = "metatask_check_post_output_all_mems"
-        rocoto_config["tasks"].pop(metatask)
-
-    # If for a given obs type none of its field groups are specified for
-    # verification, remove all vx metatasks for that obs type.
-    for obtype, vx_tasks in vx_field_groups_all_by_obtype.items():
-        vx_field_groups_crnt_obtype = list(set(vx_field_groups) & set(vx_tasks))
-        if not vx_field_groups_crnt_obtype:
-            for metatask in vx_metatasks_all_by_obtype[obtype]:
+    # Remove the (meta)tasks needed by each obs type that is not used in the
+    # experiment.  A (meta)task listed under more than one obs type is removed
+    # if any of those obs types is not used, even if another one that needs it
+    # is used.  This needs to be fixed eventually.  For example, the GOESAOD
+    # Point2Grid task is listed under both GOESAOD and GOESADP, since it also
+    # reads the GOESADP obs (for quality control of the GOESAOD obs).  It is
+    # therefore removed if GOESAOD is verified but GOESADP is not, although the
+    # GOESAOD verification depends on it.
+    for obtype, metatasks in metatasks_for_each_valid_obtype.items():
+        if obtype not in obtypes_used_in_expt:
+            for metatask in metatasks:
                 if metatask in rocoto_config["tasks"]:
                     logging.info(
                         dedent(
                             f"""
                         Removing verification (meta)task
                           "{metatask}"
-                        from workflow since no field groups from observation type "{obtype}" are
-                        specified for verification."""
+                        from workflow since observation type "{obtype}" is not used for
+                        any of the field groups specified for verification."""
                         )
                     )
                     rocoto_config["tasks"].pop(metatask)
 
-    # Remove the SFC/UPA ensemble mean and probabilistic PointStat metatasks
-    # if neither the SFC nor the UPA field group is specified for verification.
-    # These metatasks are used with whichever obs type (NDAS or GDAS) is
-    # selected for SFC and UPA, so they cannot be listed under either obs type
-    # in vx_metatasks_all_by_obtype above: the loop above would then remove
-    # them whenever that obs type is not the selected one, even though they
-    # are still needed for the other.
-    if not set(vx_field_groups) & {"SFC", "UPA"}:
-        for metatask in ["metatask_PointStat_SFC_UPA_ensmean",
-                         "metatask_PointStat_SFC_UPA_ensprob"]:
-            if metatask in rocoto_config["tasks"]:
-                logging.info(
-                    dedent(
-                        f"""
-                    Removing verification (meta)task
-                      "{metatask}"
-                    from workflow since neither the SFC nor the UPA field group is
-                    specified for verification."""
-                    )
+    # Remove the (meta)tasks needed by each field group that is not being
+    # verified in this experiment and that are also not needed by another field
+    # group that is being verified, e.g. if REFC is to be verified but RETOP
+    # is not, then the REFC/RETOP GridStat metatask is kept.
+    metatasks_needed_by_fgs_to_verify = set()
+    metatasks_unneeded_by_fgs_to_verify = set()
+    for fg in valid_fgs:
+        metatasks_this_valid_fg = metatasks_for_each_valid_fg[fg]
+        if fg in fgs_to_verify:
+            metatasks_needed_by_fgs_to_verify.update(metatasks_this_valid_fg)
+        else:
+            metatasks_unneeded_by_fgs_to_verify.update(metatasks_this_valid_fg)
+    metatasks_to_remove = metatasks_unneeded_by_fgs_to_verify - metatasks_needed_by_fgs_to_verify
+
+    # Since metatasks_to_remove is a set, sort it before using in the for-loop
+    # so that the log messages come out in the same order for each run.
+    for metatask in sorted(metatasks_to_remove):
+        if metatask in rocoto_config["tasks"]:
+            logging.info(
+                dedent(
+                    f"""
+                Removing verification (meta)task
+                  "{metatask}"
+                from workflow since no field group to verify needs it."""
                 )
-                rocoto_config["tasks"].pop(metatask)
+            )
+            rocoto_config["tasks"].pop(metatask)
+
+    # Create a list of Rocoto tasks that are common to all verification field
+    # groups.
+    metatasks_for_all_fgs = ["metatask_check_for_fcst_files_all_mems"]
+    # If this experiment will not be verifying any field groups, remove from the
+    # Rocoto workflow those (meta)tasks that are common to field groups.
+    if not fgs_to_verify:
+        for metatask in metatasks_for_all_fgs:
+            rocoto_config["tasks"].pop(metatask)
+
     #
     # -----------------------------------------------------------------------
     #
@@ -911,9 +1013,8 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     #
     # -----------------------------------------------------------------------
     #
-    if vx_field_groups:
-        obtypes_all = ["CCPA", "NOHRSC", "MRMS", "NDAS", "GDAS", "AERONET", "AIRNOW", "GOESAOD"]
-        obs_basedir_var_names = [f"{obtype}_OBS_DIR" for obtype in obtypes_all]
+    if fgs_to_verify:
+        obs_basedir_var_names = [f"{obtype}_OBS_DIR" for obtype in valid_obtypes]
         obs_basedirs_dict = {key: vx_config[key] for key in obs_basedir_var_names}
         obs_basedirs_orig = list(obs_basedirs_dict.values())
         obs_basedirs_uniq = list(set(obs_basedirs_orig))
@@ -930,27 +1031,6 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
             )
             logging.error(msg)
             raise ValueError(msg)
-
-    #
-    # -------------------------------------------------------------------
-    #
-    # Set dependencies for verification tasks that depend on post output
-    #
-    # -------------------------------------------------------------------
-    #
-    run_vx_check = rocoto_config["tasks"].get("metatask_check_post_output_all_mems")
-    if run_vx_check:
-        run_vx_check["task_check_post_output_mem#mem#"]["dependency"] = {
-            "or": {
-                "and": {
-                  "taskvalid": {"attrs": {"task": "run_fcst__mem#mem#"}},
-                  "taskdep": {"attrs": {"task": "run_fcst__mem#mem#"}},
-                },
-                "not": {
-                  "taskvalid": {"attrs": {"task": "run_fcst__mem#mem#"}},
-                },
-            },
-        }
 
     # remove the data key -- it's not needed beyond this point
     if "data" in expt_config:
@@ -1116,18 +1196,37 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     stormids = [str(x).zfill(2) for x in stormids]
 
     # -----------------------------------------------------------------------
-    # Check validity of parameters in one place, here in the end.
+    # Validate the experiment config against the schema again, now that it
+    # has been modified.
     # -----------------------------------------------------------------------
-    # Validate experiment config against schema
-    schema = Path(ushdir) / "experiment.jsonschema"
-    valid = validate(schema_file=schema, config_data=var_defns_cfg)
-
-    if not valid:
-        logging.error("Experiment configuration is not valid against schema")
-        sys.exit(1)
+    check_config_against_schema(expt_config, ushdir, "after the setup")
 
 
     return expt_config
+
+
+def rocoto_tasks_contain(rocotodict, prefix):
+    """Returns True if ``rocotodict`` contains a task whose name starts with ``prefix``, either
+    at the top level or in a metatask (at any depth), and False otherwise.
+
+    Args:
+        rocotodict (dict): A dictionary of Rocoto tasks and metatasks, e.g. the "tasks" section
+            of the Rocoto workflow settings
+        prefix (str): The beginning of the task name, including the ``task_`` part
+    """
+    for key, value in rocotodict.items():
+        if key.startswith(prefix):
+            return True
+        # Check whether key names a metatask.  split("_", maxsplit=1) splits
+        # key only at its first underscore, so e.g.
+        # "metatask_GridStat_APCP_all_mems" gives
+        # ["metatask", "GridStat_APCP_all_mems"], and [0] is "metatask".  This
+        # is the same test that clean_rocoto_dict() uses, so the two functions
+        # agree on what counts as a metatask.
+        if key.split("_", maxsplit=1)[0] == "metatask" and isinstance(value, dict) \
+                and rocoto_tasks_contain(value, prefix):
+            return True
+    return False
 
 
 def clean_rocoto_dict(rocotodict):
