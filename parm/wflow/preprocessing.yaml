@@ -87,35 +87,48 @@ task_PB2NC_obs_GDAS:
           attrs:
             task: get_obs_GDAS
 
-metatask_ASCII2nc_obs:
-  var:
-    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
-    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }}_OBS_DIR; {% endif %}{% endfor %}'
-    TASKDEP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["AOD", "PM25", "PM10"] %}get_obs_{{ verification.VX_OBTYPE_BY_FIELD_GROUP[var] }} {% endif %}{% endfor %}'
-  task_run_MET_ASCII2nc_obs_#METAOBTYPE#:
-    <<: *default_task_preprocessing
-    attrs:
-      cycledefs: cycledefs_obs_days_inst
-      maxtries: 2
-    command: "&JOBSdir;/ASCII2NC_OBS.sh"
-    walltime: "{{ verification_resources.execution.ascii2nc.walltime }}"
-    envars:
-      <<: *default_vars
-      OBTYPE: '#METAOBTYPE#'
-      OBS_DIR: '#METAOBS_DIR#'
-      METPLUSTOOLNAME: 'ASCII2NC'
-    dependency:
-      and:
-        datadep:
-          value: '#METAOBS_DIR#'
-        or:
-          not:
-            taskvalid:
-              attrs:
-                task: '#TASKDEP#'
-          taskdep:
+# Template for the ASCII2NC tasks, which convert obs files in ASCII format
+# (AERONET and AIRNOW) to NetCDF.  The metatasks that use it must define the
+# metatask variables OBTYPE and OBS_DIR.  Like the other default_* keys, it
+# is not itself a task (setup.py removes it from the workflow).
+default_task_ASCII2NC: &default_task_ASCII2NC
+  <<: *default_task_preprocessing
+  attrs:
+    cycledefs: cycledefs_obs_days_inst
+    maxtries: 2
+  command: "&JOBSdir;/ASCII2NC_OBS.sh"
+  walltime: "{{ verification_resources.execution.ascii2nc.walltime }}"
+  envars:
+    <<: *default_vars
+    OBTYPE: '#OBTYPE#'
+    OBS_DIR: '#OBS_DIR#'
+    METPLUSTOOLNAME: 'ASCII2NC'
+  dependency:
+    and:
+      datadep:
+        value: '#OBS_DIR#'
+      or:
+        not:
+          taskvalid:
             attrs:
-              task: '#TASKDEP#'
+              task: 'get_obs_#OBTYPE#'
+        taskdep:
+          attrs:
+            task: 'get_obs_#OBTYPE#'
+
+metatask_ASCII2NC_obs_AERONET:
+  var:
+    OBTYPE: 'AERONET'
+    OBS_DIR: '&AERONET_OBS_DIR;'
+  task_ASCII2NC_obs_#OBTYPE#:
+    <<: *default_task_ASCII2NC
+
+metatask_ASCII2NC_obs_AIRNOW:
+  var:
+    OBTYPE: 'AIRNOW'
+    OBS_DIR: '&AIRNOW_OBS_DIR;'
+  task_ASCII2NC_obs_#OBTYPE#:
+    <<: *default_task_ASCII2NC
 
 task_Point2Grid_obs_GOESAOD:
   <<: *default_task_preprocessing

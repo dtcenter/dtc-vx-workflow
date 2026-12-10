@@ -7,6 +7,7 @@ experiment configuration file.
 
 # pylint: disable=too-many-lines, too-many-branches, logging-fstring-interpolation
 
+import copy
 import datetime
 import logging
 import os
@@ -139,8 +140,28 @@ def load_config_for_setup(ushdir, default_config_path, user_config_path):
             logger.error("`get_obs.yaml` and `preprocessing.yaml`.")
             logger.error("Update your config accordingly")
             raise ValueError(f'{taskgroups=}')
+        # Read in the YAML file of the current task group, i.e. the path
+        # (relative to the top of the repo) of a file that defines a related
+        # group of tasks and metatasks, e.g. parm/wflow/verify_det.yaml.
         tasks = get_yaml_config(homedir / taskgroup)
+        # Remove the keys in "tasks" that start with "default_".  These are not
+        # Rocoto (meta)tasks but anchored templates that the actual (meta)tasks
+        # include via YAML aliases as a starting point for their settings.
         keep = {k: v for k, v in tasks.items() if not re.search(r"^default_*", k)}
+        # Tasks and metatasks that include (using YAML aliases, e.g.
+        # *some_name) the same default_* template share those parts of their
+        # settings: all their aliases refer to the same default_* template in
+        # the YAML file, i.e. the one marked with the anchor (e.g. &some_name).
+        # Thus, if a setting under this template is changed for any one
+        # of them (e.g. by the user and machine settings applied below with
+        # update_from()), it would change for all (meta)tasks that use the
+        # template, which is not the desired outcome.  To avoid this, give each
+        # (meta)task in "keep" its own copy of the template's settings, so that
+        # update_from() changes only the (meta)tasks that the settings name.
+        unshare_rocoto_tasks(keep)
+        # Add the (meta)tasks of this task group to the workflow's tasks, i.e.
+        # the ones that the user and machine settings below may change and from
+        # which the Rocoto XML is generated.
         default_config["rocoto"]["tasks"].update(keep)
 
 
@@ -890,9 +911,9 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
         elif obtype == "GDAS":
             metatasks = ["task_get_obs_GDAS", "task_PB2NC_obs_GDAS"]
         elif obtype == "AERONET":
-            metatasks = ["task_get_obs_AERONET"]
+            metatasks = ["task_get_obs_AERONET", "metatask_ASCII2NC_obs_AERONET"]
         elif obtype == "AIRNOW":
-            metatasks = ["task_get_obs_AIRNOW"]
+            metatasks = ["task_get_obs_AIRNOW", "metatask_ASCII2NC_obs_AIRNOW"]
         elif obtype == "GOESAOD":
             metatasks = ["task_get_obs_GOESAOD", "task_Point2Grid_obs_GOESAOD"]
         elif obtype == "GOESADP":
@@ -908,12 +929,12 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # the field group's forecast preprocessing and verification tasks (which
     # are the same regardless of the obs type the field group is verified
     # against).  A (meta)task that verifies more than one field group (e.g.
-    # REFC and RETOP) is listed under each of them.  An empty list means that
+    # SFC and UPA) is listed under each of them.  An empty list means that
     # the field group has no (meta)tasks other than those of its obs types and
     # those that clean_rocoto_dict() removes.  The (meta)tasks of a given field
     # group are removed from the workflow if that field group is not to be
-    # verified, unless a field group to verify also needs them (e.g. if REFC
-    # is to be verified but RETOP not, then all (meta)tasks common to both are
+    # verified, unless a field group to verify also needs them (e.g. if SFC
+    # is to be verified but UPA not, then all (meta)tasks common to both are
     # kept in the workflow).
     metatasks_for_each_valid_fg = {}
     for fg in valid_fgs:
@@ -930,21 +951,23 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
                          "metatask_GridStat_ASNOW_all_accums_ensmean",
                          "metatask_GridStat_ASNOW_all_accums_ensprob"]
         elif fg == "REFC":
-            metatasks = ["metatask_GridStat_REFC_RETOP_all_mems"]
+            metatasks = ["metatask_GridStat_REFC_all_mems"]
         elif fg == "RETOP":
-            metatasks = ["metatask_GridStat_REFC_RETOP_all_mems"]
+            metatasks = ["metatask_GridStat_RETOP_all_mems"]
         elif fg == "SFC":
-            metatasks = ["metatask_PointStat_SFC_UPA_ensmean",
+            metatasks = ["metatask_PointStat_SFC_all_mems",
+                         "metatask_PointStat_SFC_UPA_ensmean",
                          "metatask_PointStat_SFC_UPA_ensprob"]
         elif fg == "UPA":
-            metatasks = ["metatask_PointStat_SFC_UPA_ensmean",
+            metatasks = ["metatask_PointStat_UPA_all_mems",
+                         "metatask_PointStat_SFC_UPA_ensmean",
                          "metatask_PointStat_SFC_UPA_ensprob"]
         elif fg == "AOD":
-            metatasks = []
+            metatasks = ["metatask_PointStat_AOD_all_mems"]
         elif fg == "PM25":
-            metatasks = []
+            metatasks = ["metatask_PointStat_PM25_all_mems"]
         elif fg == "PM10":
-            metatasks = []
+            metatasks = ["metatask_PointStat_PM10_all_mems"]
         elif fg == "GOESAOD":
             metatasks = []
         elif fg == "GOESADP":
@@ -986,8 +1009,8 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
 
     # Remove the (meta)tasks needed by each field group that is not being
     # verified in this experiment and that are also not needed by another field
-    # group that is being verified, e.g. if REFC is to be verified but RETOP
-    # is not, then the REFC/RETOP GridStat metatask is kept.
+    # group that is being verified, e.g. if SFC is to be verified but UPA is
+    # not, then the SFC/UPA ensemble PointStat metatasks are kept.
     metatasks_needed_by_fgs_to_verify = set()
     metatasks_unneeded_by_fgs_to_verify = set()
     for fg in valid_fgs:
@@ -1251,6 +1274,63 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
 
 
     return expt_config
+
+
+def unshare_rocoto_tasks(rocotodict):
+    """Replace each task and metatask in ``rocotodict`` (including the ones in its metatasks, at
+    any depth) with a deep copy, so that no two tasks share any part of their settings.
+
+    Tasks and metatasks that are defined with YAML anchors and aliases (e.g.
+    ``<<: *default_task_PointStat``) share the mappings nested in them (e.g. ``envars`` and
+    ``dependency``, or a whole inner metatask).  Without the copies, a change to one task's
+    nested setting, e.g. by a user's ``rocoto: tasks:`` section, would also change it in the
+    other tasks.
+
+    Args:
+        rocotodict (dict): A dictionary of Rocoto tasks and metatasks; modified in place
+    """
+    for key, value in rocotodict.items():
+        key_type = key.split("_", maxsplit=1)[0]
+        # Besides tasks and metatasks, rocotodict may contain the var: and
+        # attrs: keys of a metatask.  These are reached only through the
+        # recursive call below, i.e. inside a metatask that has just been deep
+        # copied, so they no longer share anything with other metatasks and
+        # should be left as they are.  Thus, here we only consider keys that
+        # represent metatasks and tasks.
+        #
+        # Deep copy each task and metatask so that it no longer shares any part
+        # of its settings with other tasks and metatasks, e.g. those made from
+        # the same default_* template in the workflow YAML file.
+        if key_type in ["metatask", "task"]:
+            rocotodict[key] = copy.deepcopy(value)
+        # copy.deepcopy() copies everything inside the object it is given, at
+        # any depth, so the copy shares nothing with the original or with any
+        # object outside it.  However, while copying, it keeps a record of the
+        # objects it has already copied, and if it reaches the same object
+        # again (e.g. two tasks in a metatask that are aliases of one task T),
+        # it reuses the copy it already made instead of making a second one:
+        #
+        #   original metatask M:   task_x --+        copy M':   task_x --+
+        #                                   |--> T                       |--> T'
+        #                          task_y --+                   task_y --+
+        #
+        # T' is a new object, so changing it does not change T, but task_x and
+        # task_y in M' still share it with each other.  This is how deepcopy
+        # keeps the structure of the object it copies, and it has no option to
+        # turn this off.  Thus, if the current key is for a metatask (which has
+        # already been deep-copied above), the recursive call below copies each
+        # task and nested metatask under this deep copy with a separate deepcopy
+        # call, so that each gets its own copy (e.g. of T').  Then copy M' in
+        # the example above becomes
+        #
+        #   copy M':   task_x --> T''
+        #              task_y --> T'''
+        #
+        # where T'' and T''' are deep-copies of T' (which is then left unused).
+        # Tasks need no such call, since a task cannot contain tasks or
+        # metatasks.
+        if key_type == "metatask":
+            unshare_rocoto_tasks(rocotodict[key])
 
 
 def rocoto_tasks_contain(rocotodict, prefix):
