@@ -241,7 +241,6 @@ def genensprod_or_ensemblestat(
         "obtype": obtype,
         "accum_hh": f"{accum_hh:02}",
         "accum_no_pad": accum_hh,
-        "metplus_templates_dir": cfg["user"]["METPLUS_CONF"],
         "input_field_group": field_group,
         "input_level_fcst": fcst_level,
         "vx_mask_files": ", ".join(vx_mask_files),
@@ -258,11 +257,10 @@ def genensprod_or_ensemblestat(
     lgr.debug(f"{conf_files=}")
 
     lgr.info(f"Running {metplus_tool_camel_case} with METplus with {numprocs} processes")
-    mpargs = []
-    for config_fn in conf_files:
-        mpargs.append( (os.path.join(cfg['user']['METPLUS_CONF'], "common.conf"),config_fn) )
+    common_conf = cfg["user"]["METPLUS_COMMON_CONF"]
+    mpargs = [(common_conf, config_fn) for config_fn in conf_files]
+    lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified
-        lgr.debug(f"{mpargs=}")
     with Pool(processes=numprocs) as pool:
         pool.starmap(run_metplus,mpargs)
 

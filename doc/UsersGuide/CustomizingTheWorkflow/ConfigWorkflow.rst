@@ -90,8 +90,16 @@ Workflow Directories
 ``PARMdir``: (Default: ``'{{ user.HOMEdir }}/parm'``)
    The path to the user's ``parm`` directory in their ``dtc-vx-workflow`` clone.
 
-``METPLUS_CONF``: (Default: ``'{{ user.PARMdir }}/metplus'``)
-   The path to the directory where the user's final METplus configuration file resides. By default, METplus configuration files reside in ``dtc-vx-workflow/parm/metplus``. 
+``METPLUS_PARMdir``: (Default: ``'{{ user.PARMdir }}/metplus'``)
+   The directory containing the METplus files needed by the workflow.  These consist of:
+
+   * The file ``common.conf``, containing the settings that all the METplus tools share.
+   * The Jinja templates of the METplus config files (in the ``conf_templates`` directory).
+   * The verification masks that come with the workflow (in the ``vx_masks`` directory; see ``VX_MASKS``).
+
+``METPLUS_COMMON_CONF``: (Default: ``'{{ user.METPLUS_PARMdir }}/common.conf'``)
+   The path to the METplus common config file, i.e. the file containing settings shared by all the
+   METplus tools.  The workflow passes it to METplus before each tool's own config file.
 
 .. _PlatformConfig:
 
@@ -440,14 +448,6 @@ General VX Parameters
    accumulated snowfall (ASNOW).  If ``VX_FIELD_GROUPS`` contains ``"ASNOW"``,
    then ``VX_ASNOW_ACCUMS_HRS`` must contain at least one element.  Otherwise,
    ``VX_ASNOW_ACCUMS_HRS`` will be ignored.  Valid values: ``6`` | ``12`` | ``18`` | ``24``
-
-``VX_CONFIG_[DET|ENS]_FN``: (Default: ``vx_configs/vx_config_[det|ens].yaml``)
-   Names of configuration files for deterministic and ensemble verification
-   that specify the field groups, field names, levels, and (if applicable)
-   thresholds for which to run verification.  These are relative to the
-   directory ``METPLUS_CONF`` in which the METplus config templates are
-   located.  They may include leading relative paths before the file
-   names, e.g. ``some_dir/another_dir/vx_config_det.yaml``.
 
 ``VX_OUTPUT_BASEDIR``: (Default: ``'{{ workflow.EXPTDIR }}'``)
    Template for base (i.e. top-level) directory in which METplus will place
