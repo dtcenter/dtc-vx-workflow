@@ -265,6 +265,7 @@ When something goes wrong, `auto_rt.py` reports it (and so cron mails it) on eve
 - If GitHub or the network is down, no PRs are queued or launched, but running tests and the baseline are still looked after.
 - If a failed baseline run is holding up queued PR tests, a warning names the waiting PRs and gives the `--promote` and `--retry` commands.
 - A test request whose files are damaged is reported and skipped, without stopping the others.
+- A run that stalled or timed out may still be running, and would overlap the next one. `run_regression.py` records the process group and host of the test command (**launch_info.json** in the output directory), so the run is stopped if it is still going, when that can be done safely: only on the same host, and only if the group's leader is still this run's command. Otherwise the report says how to stop it. Batch jobs it already submitted are not cancelled. This applies to baseline runs too.
 
 #### Status labels and notifications
 

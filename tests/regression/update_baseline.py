@@ -34,13 +34,16 @@ import json
 import logging
 import os
 import re
+import signal
+import socket
 import subprocess
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
-from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BRANCH, EXIT_STATUS_FILE
+from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BRANCH, EXIT_STATUS_FILE, \
+    LAUNCH_INFO_FILE
 
 EXIT_CURRENT = 0
 EXIT_ERROR = 1
@@ -385,6 +388,8 @@ def check_candidate(args, regression_dir: Path, state: dict, candidate: dict) ->
         logging.log(NOTICE, f"New baseline: {BASELINE_BRANCH} {short_sha} ({output_dir}). {detail}")
         return True
 
+    if status in ("STALLED", "TIMED_OUT"):
+        detail = f"{detail}. {stop_run(output_dir)}"
     state.setdefault("failed", {})[candidate["commit"]] = f"{status}: {detail}"
     state.pop("candidate")
     save_state(regression_dir, state)
@@ -442,6 +447,45 @@ def evaluate_run(output_dir: Path, launched: str, stall_hours: float, timeout_ho
                            f" check {output_dir / 'nohup.out'}")
 
     return "RUNNING", f"({hours_running:.1f} hours since launch)"
+
+
+def stop_run(output_dir: Path) -> str:
+    """A run that stalled or timed out may still be running, and would then overlap the next one.
+    Stop it if that can be done safely, and return a sentence saying what was done or what to do.
+    The process group recorded at launch is only signaled if this is the host it was launched on
+    and the group's leader is still the test command for this output directory, so a recycled
+    process ID can't lead to stopping something else."""
+    if (output_dir / EXIT_STATUS_FILE).is_file():
+        return "Its test command has exited."
+    info_file = output_dir / LAUNCH_INFO_FILE
+    if not info_file.is_file():
+        return ("It may still be running (its process wasn't recorded at launch): look for its"
+                " run_we2e_tests.py process and stop it by hand.")
+    info = json.loads(info_file.read_text())
+    pgid, host = info["pgid"], info["host"]
+    if host != socket.gethostname():
+        return (f"It may still be running on {host}: stop it there with `kill -- -{pgid}`"
+                f" (after checking with `ps -g {pgid}`).")
+    try:
+        cmdline = Path(f"/proc/{pgid}/cmdline").read_bytes().decode(errors="replace")
+    except OSError:
+        cmdline = ""
+    if str(output_dir.absolute()) not in cmdline:
+        # The group's leader is gone (or the ID now belongs to something else). Processes it
+        # started may remain in the group, but they can't be told apart from a different group
+        # that reused the ID, so they are only pointed out
+        try:
+            os.killpg(pgid, 0)
+        except OSError:
+            return "Its test command is no longer running."
+        return (f"Its test command has ended, but process group {pgid} still has processes: if"
+                f" `ps -g {pgid}` shows they belong to this run, stop them with `kill -- -{pgid}`.")
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except OSError as e:
+        return f"It is still running, as process group {pgid}, but couldn't be stopped: {e}."
+    return (f"Its test command (process group {pgid}) was stopped. Batch jobs it had already"
+            " submitted were not cancelled: check squeue.")
 
 
 def read_expt_statuses(monitor_file: Path) -> dict:

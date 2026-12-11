@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 
 import argparse
+import json
+import socket
 import subprocess
 import sys
 import shlex
 from pathlib import Path
 
-from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, EXIT_STATUS_FILE
+from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, EXIT_STATUS_FILE, LAUNCH_INFO_FILE
 
 def main():
 
@@ -189,9 +191,13 @@ def launch_tests(args: argparse.Namespace, workflow_repo_dir: Path, output_path:
         # caller's pipe, and the caller would wait for them to finish. A new session detaches
         # the tests from the caller entirely.
         with open(nohup_log, "w") as log:
-            subprocess.Popen(["nohup", "bash", "-c", cmd], cwd=output_path,
-                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                             start_new_session=True)
+            process = subprocess.Popen(["nohup", "bash", "-c", cmd], cwd=output_path,
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        # In a new session, the process leads its own process group, which every process it
+        # starts joins: record it, so that a run that hangs can be stopped as a whole
+        (output_path / LAUNCH_INFO_FILE).write_text(json.dumps(
+            {"pgid": process.pid, "host": socket.gethostname()}) + "\n")
 
     except Exception as e:
         print(f"Failed to launch test command: {e}")

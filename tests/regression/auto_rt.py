@@ -451,6 +451,9 @@ def process_test(args, github, regression_dir: Path, test_dir: Path) -> bool:
             logging.log(NOTICE, f"DRY RUN: {name} run ended: {status}: {detail}; would"
                                 f" {'submit the diff job' if status in ('PASSED', 'FAILED') else 'report it'}")
             return True
+        if status in ("STALLED", "TIMED_OUT"):
+            # It may still be running, and would overlap the next test
+            detail = f"{detail}. {ub.stop_run(output_dir(test_dir))}"
         write_json(test_dir / RUN_RESULT_FILE, {"status": status, "detail": detail, "ended": now()})
         logging.log(NOTICE, f"{name} run ended: {status}: {detail}")
         state = test_state(test_dir)
