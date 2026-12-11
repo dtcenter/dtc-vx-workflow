@@ -20,7 +20,10 @@ testing (e.g. of pull requests) can wait for it:
   2  the baseline is not current (a run is in progress, the last run failed, or another instance
      holds the lock)
 
-Everything is logged to {regression_dir}/logs/update_baseline.log. Only events worth knowing
+{regression_dir}/baseline_state.json holds the current state: the baseline, the run in progress
+and commits whose runs failed. {regression_dir}/baseline_history.jsonl gets one line for every
+event (a run launched or failed, a new baseline, a change made outside this script), and is only
+ever appended to. Everything is logged to {regression_dir}/logs/update_baseline.log. Only events worth knowing
 about (a run launched, a new baseline, a failure) are printed to standard output, so cron mails
 nothing when nothing has changed.
 """
@@ -45,6 +48,7 @@ EXIT_NOT_CURRENT = 2
 
 BASELINE_LINK = "output.baseline"
 STATE_FILE = "baseline_state.json"
+HISTORY_FILE = "baseline_history.jsonl"
 LOCK_FILE = ".update_baseline.lock"
 
 # Log level for messages that are also printed to standard output (and so mailed by cron)
@@ -81,6 +85,8 @@ def main():
 
 def run(args, regression_dir: Path) -> int:
     state = load_state(regression_dir)
+    if not args.dry_run:
+        sync_state(regression_dir, state)
 
     if args.promote:
         return manual_promote(Path(args.promote), regression_dir, state)
@@ -108,7 +114,19 @@ def run(args, regression_dir: Path) -> int:
         logging.info(f"Run of {develop_sha[:7]} failed earlier ({failed[develop_sha]}); not rerunning."
                      " Use --retry to run it again")
         return EXIT_NOT_CURRENT
-    failed.pop(develop_sha, None)
+    if develop_sha in failed and not args.dry_run:
+        # Move the failed run's output aside (it is kept), so that launch() starts a new run
+        # rather than following the old one
+        old_dir = regression_dir / BASELINE_BRANCH / f"output.{develop_sha[:7]}"
+        moved = None
+        if old_dir.exists():
+            moved = old_dir.with_name(f"{old_dir.name}.failed_{datetime.now():%Y%m%d%H%M%S}")
+            old_dir.rename(moved)
+            logging.log(NOTICE, f"Moved the failed run of {develop_sha[:7]} to {moved}")
+        failed.pop(develop_sha)
+        save_state(regression_dir, state)
+        record_event(regression_dir, "retry", commit=develop_sha,
+                     failed_output_dir=str(moved) if moved else None)
 
     launch(args, regression_dir, state, develop_sha)
     return EXIT_NOT_CURRENT
@@ -190,10 +208,80 @@ def load_state(regression_dir: Path) -> dict:
 
 def save_state(regression_dir: Path, state: dict):
     # Write to a temporary file and rename, so an interrupted write never leaves a corrupt file
+    state["updated"] = now()
     state_file = regression_dir / STATE_FILE
     tmp_file = state_file.with_suffix(".tmp")
     tmp_file.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
     os.replace(tmp_file, state_file)
+
+
+def record_event(regression_dir: Path, event: str, **fields):
+    """Append an event to the baseline history, one JSON object per line. The file is only ever
+    appended to, so it is a complete record even if the state file is lost or edited."""
+    entry = {"time": now(), "event": event, **fields}
+    with open(regression_dir / HISTORY_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+    logging.info(f"History: {json.dumps(entry)}")
+
+
+def now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def same_commit(a: str, b: str) -> bool:
+    """Whether two commit hashes, either of which may be abbreviated, name the same commit."""
+    return bool(a and b) and (a.startswith(b) or b.startswith(a))
+
+
+def link_record(output_dir: Path) -> dict:
+    """Where a baseline is: output_dir as named (which may be a link to an earlier, identical
+    baseline) and the real directory."""
+    return {"output_dir": str(output_dir.absolute()), "real_output_dir": str(output_dir.resolve())}
+
+
+def set_baseline(regression_dir: Path, state: dict, output_dir: Path, commit: str, how: str,
+                 detail: str, **extra):
+    """Make output_dir the baseline. Every change of baseline goes through here, so that the state
+    file and history always match output.baseline."""
+    previous = state.get("baseline", {}).get("commit") or get_baseline_commit(regression_dir)
+    promote(output_dir, regression_dir)
+    state["baseline"] = {"commit": commit, **link_record(output_dir), "how": how,
+                         "detail": detail, "since": now(), **extra}
+    for sha in [sha for sha in state.get("failed", {}) if same_commit(sha, commit)]:
+        state["failed"].pop(sha)
+    if same_commit(state.get("candidate", {}).get("commit"), commit):
+        state.pop("candidate")
+    save_state(regression_dir, state)
+    record_event(regression_dir, "new_baseline", commit=commit, previous=previous, how=how,
+                 detail=detail, **link_record(output_dir), **extra)
+
+
+def sync_state(regression_dir: Path, state: dict):
+    """Make the state file's record of the baseline match output.baseline, in case the link was
+    changed by hand (or by a version of this script that didn't keep the record), and note the
+    change in the history."""
+    link = regression_dir / BASELINE_LINK
+    current = get_baseline_commit(regression_dir) if link.is_symlink() else None
+    recorded = state.get("baseline", {})
+    output_dir = link.parent / os.readlink(link) if current else None
+    if current and same_commit(recorded.get("commit"), current) \
+            and recorded.get("output_dir") == str(output_dir.absolute()):
+        return
+    if not current and not recorded:
+        return
+    detail = f"{BASELINE_LINK} was changed outside update_baseline.py, or before this record was kept"
+    if current:
+        state["baseline"] = {"commit": current, **link_record(output_dir),
+                             "how": "found", "detail": detail, "since": now()}
+        event = dict(commit=current, **link_record(output_dir))
+    else:
+        state.pop("baseline")
+        event = {}
+    save_state(regression_dir, state)
+    record_event(regression_dir, "baseline_found" if current else "baseline_missing",
+                 previous=recorded.get("commit"), detail=detail, **event)
+    logging.log(NOTICE, f"WARNING: {detail}; it now points at"
+                        f" {os.readlink(link) if current else 'nothing'}. Recorded this in {HISTORY_FILE}.")
 
 
 def get_remote_head(clone_https: bool) -> str:
@@ -227,6 +315,7 @@ def launch(args, regression_dir: Path, state: dict, sha: str):
         # Probably a run launched by hand; follow it rather than refusing to do anything
         logging.log(NOTICE, f"Found an existing run of {BASELINE_BRANCH} {short_sha}: {output_dir};"
                             " following it as the baseline candidate")
+        detail = "found an existing run, probably launched by hand; following it"
     else:
         cmd = [sys.executable, str(Path(__file__).resolve().parent / "run_regression.py"),
                "--branch", BASELINE_BRANCH, "--commit", short_sha,
@@ -248,15 +337,17 @@ def launch(args, regression_dir: Path, state: dict, sha: str):
             raise RuntimeError(f"run_regression.py failed (exit {result.returncode}); see the log")
         logging.log(NOTICE, f"Launched regression tests of {BASELINE_BRANCH} {short_sha} for a new"
                             f" baseline: {output_dir}")
+        detail = "launched run_regression.py"
 
     if args.dry_run:
         return
     state["candidate"] = {
         "commit": sha,
         "output_dir": str(output_dir),
-        "launched": datetime.now().isoformat(timespec="seconds"),
+        "launched": now(),
     }
     save_state(regression_dir, state)
+    record_event(regression_dir, "launched", commit=sha, output_dir=str(output_dir), detail=detail)
 
 
 def check_candidate(args, regression_dir: Path, state: dict, candidate: dict) -> bool:
@@ -269,6 +360,9 @@ def check_candidate(args, regression_dir: Path, state: dict, candidate: dict) ->
     logging.info(f"Candidate {short_sha} ({output_dir}): {status} {detail}")
 
     if status == "RUNNING":
+        if not args.dry_run:
+            candidate.update(status=status, detail=detail, checked=now())
+            save_state(regression_dir, state)
         return False
 
     if args.dry_run:
@@ -277,17 +371,20 @@ def check_candidate(args, regression_dir: Path, state: dict, candidate: dict) ->
         return False
 
     if status == "PASSED":
-        promote(output_dir, regression_dir)
+        set_baseline(regression_dir, state, output_dir, candidate["commit"], "tests passed", detail)
         logging.log(NOTICE, f"New baseline: {BASELINE_BRANCH} {short_sha} ({output_dir}). {detail}")
-    else:
-        state.setdefault("failed", {})[candidate["commit"]] = f"{status}: {detail}"
-        logging.log(NOTICE, f"Regression tests of {BASELINE_BRANCH} {short_sha} {status}: {detail}\n"
-                            f"Keeping the current baseline. Output: {output_dir}\n"
-                            "To accept this run anyway: update_baseline.py --promote"
-                            f" {output_dir}\n"
-                            "To run it again: update_baseline.py --retry ...")
+        return True
+
+    state.setdefault("failed", {})[candidate["commit"]] = f"{status}: {detail}"
     state.pop("candidate")
     save_state(regression_dir, state)
+    record_event(regression_dir, "run_failed", commit=candidate["commit"], status=status,
+                 detail=detail, output_dir=str(output_dir))
+    logging.log(NOTICE, f"Regression tests of {BASELINE_BRANCH} {short_sha} {status}: {detail}\n"
+                        f"Keeping the current baseline. Output: {output_dir}\n"
+                        "To accept this run anyway: update_baseline.py --promote"
+                        f" {output_dir}\n"
+                        "To run it again: update_baseline.py --retry ...")
     return True
 
 
@@ -379,16 +476,15 @@ def manual_promote(output_dir: Path, regression_dir: Path, state: dict) -> int:
     if not output_dir.is_dir() or not output_dir.name.startswith("output."):
         logging.error(f"Not an output.<commit> directory: {output_dir}")
         return EXIT_ERROR
-    promote(output_dir, regression_dir)
-    logging.log(NOTICE, f"New baseline (promoted by hand): {output_dir}")
-    candidate = state.get("candidate")
-    if candidate and Path(candidate["output_dir"]).absolute() == output_dir.absolute():
-        state.pop("candidate")
-    # The promoted run may be one that was recorded as failed; it is the baseline now
+    # The full hash is known if the run was launched by this script (it may be the run in progress,
+    # or one recorded as failed); otherwise use the abbreviated one in the directory name
     commit = output_dir.name[len("output."):]
-    for sha in [sha for sha in state.get("failed", {}) if sha.startswith(commit)]:
-        state["failed"].pop(sha)
-    save_state(regression_dir, state)
+    known = [state.get("candidate", {}).get("commit"), *state.get("failed", {})]
+    commit = next((sha for sha in known if same_commit(sha, commit)), commit)
+    why = state.get("failed", {}).get(commit)
+    set_baseline(regression_dir, state, output_dir, commit, "promoted by hand",
+                 f"the run had {why}" if why else "")
+    logging.log(NOTICE, f"New baseline (promoted by hand): {output_dir}")
     return EXIT_CURRENT
 
 

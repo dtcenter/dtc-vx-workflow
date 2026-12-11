@@ -91,7 +91,21 @@ If develop moves while a run is in progress, the run is followed to the end (and
 The exit status says whether the baseline is current, so that a script that tests pull requests can wait for it:
 **0** the baseline is current, **1** error, **2** the baseline is not current (a run is in progress or failed).
 
-The state of the current run and any failed commits is kept in **{regression_dir}/baseline_state.json**, and everything is logged to **{regression_dir}/logs/update_baseline.log**.
+Everything is logged to **{regression_dir}/logs/update_baseline.log**, and two files in the regression directory keep track of the baseline:
+
+- **baseline_state.json** is the current state: the baseline (its commit, output directory, when and how it became the baseline), the run in progress (if any) with the result of its last check, and the commits whose runs failed and won't be run again without `--retry`.
+- **baseline_history.jsonl** is the full history, one JSON object per line, and is only ever appended to. Each line has a `time`, an `event` and the `commit` it concerns, plus details:
+
+| Event | When |
+|-------|------|
+| `launched` | a baseline run was launched (or an existing run of the commit was found and followed) |
+| `run_failed` | a baseline run failed, stalled or timed out (`status`, `detail`); the old baseline is kept |
+| `new_baseline` | **output.baseline** was changed: `how` is `tests passed`, `promoted by hand` or `reused without a rebuild` (with the `pr` and `merge_sha` whose test showed the output is unchanged); `previous` is the commit it replaced |
+| `retry` | a failed commit was run again with `--retry` (`failed_output_dir` is where the failed run was moved) |
+| `baseline_found` / `baseline_missing` | **output.baseline** didn't match the state file, because it was changed by hand (or before these files were kept); the state file was corrected |
+
+Every change of baseline goes through one function that updates the link, the state file and the history together, and every call first checks the state file against the link, so the two can't drift apart unnoticed. To see the history, e.g.: `tail -n 20 baseline_history.jsonl`, or `jq -c 'select(.event == "new_baseline")' baseline_history.jsonl`.
+
 Only events (a run launched, a new baseline, a failure) are printed, so when run from cron, mail is only sent when something happens.
 
 #### Running from cron
@@ -120,7 +134,7 @@ If a baseline run fails because of a known problem, accept it anyway with:
 ```
 
 `--promote` is also the way to set up the first baseline on a new machine from an existing run.
-To run a failed commit again, add `--retry`.
+To run a failed commit again, add `--retry`: the failed run's output is moved to **output.XXXXXXX.failed_<time>** (and kept), and a new run is launched. To accept a run that you fixed by hand (e.g. by rerunning a failed experiment), use `--promote` instead.
 
 ### Running on a Branch
 
