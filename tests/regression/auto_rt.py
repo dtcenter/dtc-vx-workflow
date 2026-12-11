@@ -2,17 +2,24 @@
 """
 Automated regression testing: keep the baseline current and test pull requests labeled run_RT.
 
-Meant to be run regularly from cron, in place of update_baseline.py (it does that job too).
-Each call does the following and exits:
+Meant to be run regularly from cron. It calls update_baseline.py itself (step 3), so only this
+script goes in the crontab; a separate cron entry for update_baseline.py would be redundant
+(though harmless, as the two share a lock). Each call does the following and exits:
 
   1. Queue every open pull request that has the run_RT label: record a test request for the
-     PR's current head commit, remove the label and comment on the PR. A maintainer re-applies
-     the label to test the PR again.
+     PR's current head commit and remove the label. A maintainer re-applies the label to test
+     the PR again.
   2. If a test run (of a PR or of the baseline) is in progress, check on it and stop. Only one
      run is in progress at a time, so the batch queue is never flooded.
-  3. Make sure the baseline is current, as update_baseline.py does. If it isn't, that run
-     comes before any PR test.
+  3. Make sure the baseline is current, with update_baseline.py. If it isn't, that run comes
+     before any PR test, unless develop now holds exactly the code of a PR test that matched
+     the baseline, in which case the baseline is reused instead of rebuilt.
   4. Launch the oldest queued PR test.
+  5. Remove the requests of a PR made stale by a test of a newer commit of the PR, and set the
+     RT pending / RT running / RT error labels from the queue. Progress is shown with labels
+     rather than comments, since every comment emails everyone subscribed to the PR.
+
+Each call also warns when the disk quota is nearly used up (see update_baseline.check_disk_space).
 
 When a PR test finishes, run_diff.py compares its output to the baseline in a Slurm job, and
 the results are posted on the PR. The test counts as in progress until then.
@@ -40,8 +47,8 @@ push after the label was applied needs a maintainer to look at the PR and label 
 matters because anyone who can push to the PR's branch can change the code that runs under
 this account.
 
-GitHub access needs a token with write access to the repository's pull requests (to remove the
-label and comment), from the GITHUB_TOKEN environment variable or --token_file. With --dry_run,
+GitHub access needs a token with write access to the repository's pull requests (to change
+labels and comment), from the GITHUB_TOKEN environment variable or --token_file. With --dry_run,
 no token is needed and nothing is changed, on GitHub or on disk.
 """
 
@@ -50,6 +57,7 @@ import json
 import logging
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import urllib.error
@@ -125,12 +133,17 @@ def main():
 
 def run(args, github, regression_dir: Path):
     pr_root = regression_dir / PR_ROOT
+    # Every call, whatever else is going on (the baseline step below doesn't repeat it)
+    ub.check_disk_space(regression_dir, args.min_free_gb)
 
     # 1. Queue newly labeled PRs first, whatever else is going on, so the label is acknowledged.
     # A GitHub token problem puts PR testing on hold, but the rest carries on.
     github_ok = poll_github(args, github, pr_root)
 
     advance(args, github, regression_dir, pr_root, github_ok)
+
+    if not args.keep_superseded:
+        remove_superseded(args, pr_root)
 
     # 5. Show each PR's place in the queue with labels, now that everything has moved along
     if github_ok:
@@ -149,8 +162,9 @@ def advance(args, github, regression_dir: Path, pr_root: Path, github_ok: bool):
     # matched the baseline, the baseline output is still valid and isn't rebuilt.
     if reuse_baseline(args, regression_dir, pr_root) and args.dry_run:
         return
-    baseline_args = argparse.Namespace(**vars(args), promote=None, retry=False, conda_loc=None,
-                                       clone_https=True)
+    # (the disk space was checked at the start of the call)
+    baseline_args = argparse.Namespace(**{**vars(args), "min_free_gb": 0}, promote=None, retry=False,
+                                       conda_loc=None, clone_https=True, list_old=False)
     if ub.run(baseline_args, regression_dir) != ub.EXIT_CURRENT:
         logging.info("Baseline is not current; not launching PR tests")
         report_blocked_queue(regression_dir, pr_root)
@@ -251,6 +265,13 @@ def read_args() -> argparse.Namespace:
                         help=f"Label on a PR whose test is in progress (default: {DEFAULT_RUNNING_LABEL})")
     parser.add_argument("--error_label", default=DEFAULT_ERROR_LABEL,
                         help=f"Label on a PR whose latest test failed (default: {DEFAULT_ERROR_LABEL})")
+    parser.add_argument("--keep_superseded", action="store_true",
+                        help="Don't remove a PR's earlier test requests once a newer commit of the"
+                             " PR has been tested")
+    parser.add_argument("--min_free_gb", type=float, default=ub.DEFAULT_MIN_FREE_GB,
+                        help="Warn (on every call) when the disk quota of the regression directory"
+                             " has less than this many GB free, as reported by saccount_params"
+                             f" (default: {ub.DEFAULT_MIN_FREE_GB:g}; 0 turns the check off)")
     parser.add_argument("--token_file", default=DEFAULT_TOKEN_FILE,
                         help="File holding the GitHub token, readable only by you; used when the"
                              f" GITHUB_TOKEN environment variable is not set (default: {DEFAULT_TOKEN_FILE})")
@@ -716,19 +737,26 @@ def sync_labels(args, github, pr_root: Path):
     it has the error label if its latest test failed (see ERROR_OUTCOMES). Working the labels out
     from the queue each time (rather than adding and removing them step by step) puts them right
     again after a failed call or a change by hand. Failures are reported but don't stop anything."""
-    wanted, outcome = {}, {}
+    wanted, outcome, unknown = {}, {}, set()
     for test_dir in all_tests(pr_root):  # oldest first, so the latest outcome wins
-        state = test_state(test_dir)
         number = read_info(test_dir)["pr"]
         labels = wanted.setdefault(number, set())
-        if state == "QUEUED":
-            labels.add(args.pending_label)
-        elif state in RUNNING_STATES:
-            labels.add(args.running_label)
-        else:
-            status = json.loads((test_dir / RESULT_FILE).read_text()).get("status")
-            if status in OUTCOMES:
-                outcome[number] = status
+        try:
+            state = test_state(test_dir)
+            if state == "QUEUED":
+                labels.add(args.pending_label)
+            elif state in RUNNING_STATES:
+                labels.add(args.running_label)
+            else:
+                status = read_result(test_dir)
+                if status in OUTCOMES:
+                    outcome[number] = status
+        except Exception as e:
+            # a damaged request (reported by process_active_tests): leave this PR's labels alone
+            logging.info(f"Not updating the labels of PR #{number}: can't read {test_dir}: {e!r}")
+            unknown.add(number)
+    for number in unknown:
+        wanted.pop(number)
     for number, labels in wanted.items():
         if not labels and outcome.get(number) in ERROR_OUTCOMES:
             labels.add(args.error_label)
@@ -737,7 +765,7 @@ def sync_labels(args, github, pr_root: Path):
         have = {label: set(labeled_prs(github, label, state="all"))
                 for label in (args.pending_label, args.running_label, args.error_label)}
         for label, numbers in have.items():
-            for number in sorted(set(wanted) | numbers):
+            for number in sorted((set(wanted) | numbers) - unknown):
                 if label in wanted.get(number, set()) and number not in numbers:
                     github.change("POST", f"/repos/{WORKFLOW_REPO}/issues/{number}/labels",
                                   {"labels": [label]}, what=f"add the {label} label to PR #{number}")
@@ -750,6 +778,66 @@ def sync_labels(args, github, pr_root: Path):
     except Exception as e:
         logging.log(NOTICE, f"ERROR: Could not update the {args.pending_label}, {args.running_label}"
                             f" and {args.error_label} labels: {e}\nThey will be set again on the next call.")
+
+
+def remove_superseded(args, pr_root: Path):
+    """Remove the requests of a PR that were made stale by a test of a newer commit of the PR:
+    once a test of a newer head has finished and been reported, the older heads' requests (each
+    a clone, conda and output, several GB) are of no more use. Only finished requests are removed,
+    and earlier tests of the newest tested commit itself are kept."""
+    all_requests = all_tests(pr_root)  # oldest first
+    for pr_dir in sorted({d.parent for d in all_requests}):
+        try:
+            remove_superseded_pr(args, [d for d in all_requests if d.parent == pr_dir])
+        except Exception as e:
+            # a damaged request (reported by process_active_tests): leave this PR alone
+            logging.info(f"Not removing superseded requests in {pr_dir}: {e!r}")
+
+
+def remove_superseded_pr(args, requests: list):
+    """remove_superseded for the requests of one PR, oldest first."""
+    tested = [d for d in requests if test_state(d) == "DONE" and read_result(d) in ("PASSED", "FAILED")]
+    if not tested:
+        return
+    newest = tested[-1]
+    head = read_info(newest)["head_sha"]
+    stale = [d for d in requests[:requests.index(newest)]
+             if test_state(d) == "DONE" and read_info(d)["head_sha"] != head]
+    for test_dir in stale:
+        what = (f"PR #{read_info(test_dir)['pr']} test {test_dir.name} ({read_result(test_dir)}),"
+                f" superseded by the test of {head[:7]} ({newest.name})")
+        if args.dry_run:
+            logging.log(NOTICE, f"DRY RUN: would remove {what}: {test_dir}")
+            continue
+        errors = remove_tree(test_dir)
+        if errors:
+            logging.log(NOTICE, f"ERROR: Could not completely remove {what}: {test_dir}:"
+                                f" {'; '.join(errors[:5])}")
+        else:
+            logging.log(NOTICE, f"Removed {what}: {test_dir}")
+
+
+def read_result(test_dir: Path):
+    return json.loads((test_dir / RESULT_FILE).read_text()).get("status")
+
+
+def remove_tree(path: Path) -> list:
+    """Remove a directory tree, making read-only directories (e.g. in a conda installation)
+    writable first. Return the errors, if any."""
+    errors = []
+
+    def retry_writable(function, failed_path, _):
+        try:
+            os.chmod(os.path.dirname(failed_path), 0o700)
+            function(failed_path)
+        except OSError as e:
+            errors.append(f"{failed_path}: {e}")
+
+    # Only ever a request directory in the queue
+    if not (path / INFO_FILE).is_file() or path.is_symlink():
+        return [f"{path} is not a test request directory"]
+    shutil.rmtree(path, onerror=retry_writable)
+    return errors
 
 
 def cancel(args, test_dir: Path) -> int:

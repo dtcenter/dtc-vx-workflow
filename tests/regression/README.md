@@ -108,6 +108,10 @@ Every change of baseline goes through one function that updates the link, the st
 
 Only events (a run launched, a new baseline, a failure) are printed, so when run from cron, mail is only sent when something happens.
 
+#### Disk space
+
+On machines with `saccount_params` (e.g. Ursa), every call checks the disk quota of the project directory holding the regression directory, and warns (and so cron mails) on every call while less than `--min_free_gb` is free (default 500 GB, about enough for a few more test runs), or more than 90% of the file quota is used. `--min_free_gb 0` turns the check off. See **Removing old runs** below for what can go.
+
 #### Running from cron
 
 Run the script from a clone of `dtc-vx-workflow` that is used only for this purpose, not from one of the clones in the regression directory, so that the commits being tested don't change the script that tests them.
@@ -338,7 +342,15 @@ To diff a finished request again (e.g. after fixing a problem with the diff job)
 
 This moves the request's diff files and **result.json** into a `previous_diff_<date>/` subdirectory, and the next call submits a new diff job.
 
-To find the requests of PRs that have since been closed or merged, so you can remove them, run with `--list_closed`. It only lists them; it never deletes anything.
+#### Removing old runs
+
+Each test run, of a PR or of the baseline, takes a few GB (a clone, a conda installation and the output). Some are removed automatically, and the rest can be found with two listing options, which never delete anything:
+
+- **Superseded PR tests are removed automatically.** Once a test of a newer commit of a PR has finished and been reported, the PR's requests for older commits are removed (with a NOTICE, so cron mails it). Only finished requests are removed, and earlier tests of the newest tested commit itself (e.g. a rerun) are kept. `--keep_superseded` turns this off.
+- **PR tests of closed or merged PRs:** `auto_rt.py --list_closed` lists them. Once a PR is merged, its last test is only needed if the merge could reuse it as the baseline, which happens at most on the next call after the merge.
+- **Old baselines:** `update_baseline.py --regression_dir ${regression_dir} --list_old` lists everything under **develop/** that isn't the baseline, a link on the way to it (a reused baseline is a link to an earlier one), or a run in progress: old baselines, failed runs moved aside by `--retry`, and the clone that baselines shared before each got its own.
+
+To see what the baseline really is: `readlink -f ${regression_dir}/output.baseline`. The history of baselines is in **baseline_history.jsonl** (see above).
 
 ## Running the Diff Utility
 

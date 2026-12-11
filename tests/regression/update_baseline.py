@@ -34,6 +34,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -50,6 +51,11 @@ EXIT_ERROR = 1
 EXIT_NOT_CURRENT = 2
 
 BASELINE_LINK = "output.baseline"
+# warn when the regression directory's disk quota has less than this free (enough for a few runs)
+DEFAULT_MIN_FREE_GB = 500
+# lines of saccount_params output (RDHPCS machines, e.g. Ursa) giving a project directory's usage
+QUOTA_RE = re.compile(r"Directory:\s*(\S+)\s+DiskInUse=(\d+)\s*GB,\s*Quota=(\d+)\s*GB"
+                      r"(?:,\s*Files=(\d+),\s*FileQuota=(\d+))?")
 STATE_FILE = "baseline_state.json"
 HISTORY_FILE = "baseline_history.jsonl"
 LOCK_FILE = ".update_baseline.lock"
@@ -91,8 +97,13 @@ def run(args, regression_dir: Path) -> int:
     if not args.dry_run:
         sync_state(regression_dir, state)
 
+    if args.list_old:
+        list_old(regression_dir, state)
+        return EXIT_CURRENT
     if args.promote:
         return manual_promote(Path(args.promote), regression_dir, state)
+
+    check_disk_space(regression_dir, args.min_free_gb)
 
     develop_sha = get_remote_head(args.clone_https)
     baseline_sha = get_baseline_commit(regression_dir)
@@ -156,6 +167,13 @@ def read_args() -> argparse.Namespace:
     parser.add_argument("--timeout_hours", type=float, default=24.0,
                         help="Give up on a run that has not finished this many hours after it was"
                              " launched (default: 24)")
+    parser.add_argument("--min_free_gb", type=float, default=DEFAULT_MIN_FREE_GB,
+                        help="Warn (on every call) when the disk quota of the regression directory"
+                             " has less than this many GB free, as reported by saccount_params"
+                             f" (default: {DEFAULT_MIN_FREE_GB:g}; 0 turns the check off)")
+    parser.add_argument("--list_old", action="store_true",
+                        help="List baseline directories that nothing refers to any more and can be"
+                             " removed; nothing is removed")
     parser.add_argument("--retry", action="store_true",
                         help="Run the top of develop again even if an earlier run of it failed")
     parser.add_argument("--promote", metavar="OUTPUT_DIR",
@@ -166,8 +184,8 @@ def read_args() -> argparse.Namespace:
                         help="Report what would be done without launching or promoting anything")
     args = parser.parse_args()
 
-    if not args.promote and not args.dry_run and not (args.account and args.machine):
-        parser.error("--account and --machine are required unless --promote or --dry_run is given")
+    if not (args.promote or args.list_old or args.dry_run) and not (args.account and args.machine):
+        parser.error("--account and --machine are required unless --promote, --list_old or --dry_run is given")
 
     return args
 
@@ -431,8 +449,7 @@ def evaluate_run(output_dir: Path, launched: str, stall_hours: float, timeout_ho
     now = time.time()
     hours_running = (now - datetime.fromisoformat(launched).timestamp()) / 3600
     if hours_running > timeout_hours:
-        return "TIMED_OUT", (f"not finished {hours_running:.1f} hours after launch; the test"
-                             " script may still be running and may need to be stopped by hand")
+        return "TIMED_OUT", f"not finished {hours_running:.1f} hours after launch"
 
     # run_we2e_tests.py rewrites the monitor file on every pass, so if nothing has been written
     # for a long time the script has probably died (e.g. the login node was rebooted)
@@ -486,6 +503,78 @@ def stop_run(output_dir: Path) -> str:
         return f"It is still running, as process group {pgid}, but couldn't be stopped: {e}."
     return (f"Its test command (process group {pgid}) was stopped. Batch jobs it had already"
             " submitted were not cancelled: check squeue.")
+
+
+def check_disk_space(regression_dir: Path, min_free_gb: float):
+    """Warn, on every call so it is mailed until dealt with, when the project quota holding the
+    regression directory is nearly used up (less than min_free_gb, or over 90% of its file count).
+    Uses saccount_params, so it is skipped quietly on machines without it."""
+    if min_free_gb <= 0:
+        return
+    if not shutil.which("saccount_params"):
+        logging.info("saccount_params not found; not checking disk space")
+        return
+    try:
+        result = subprocess.run(["saccount_params"], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        logging.log(NOTICE, f"WARNING: Could not check disk space with saccount_params: {e}")
+        return
+    # The quota whose directory is the closest parent of the regression directory
+    paths = [str(regression_dir.absolute()), str(regression_dir.resolve())]
+    quota = None
+    for match in QUOTA_RE.finditer(result.stdout):
+        directory = match.group(1).rstrip("/")
+        if any(p == directory or p.startswith(directory + "/") for p in paths):
+            if quota is None or len(directory) > len(quota.group(1).rstrip("/")):
+                quota = match
+    if quota is None:
+        logging.info(f"saccount_params lists no quota for {regression_dir}; not checking disk space")
+        return
+    directory, used, limit = quota.group(1), int(quota.group(2)), int(quota.group(3))
+    free = limit - used
+    logging.info(f"Disk space for {directory}: {used} GB used of {limit} GB ({free} GB free)")
+    advice = (f"Remove old runs (see update_baseline.py --list_old and auto_rt.py --list_closed in"
+              f" {regression_dir}), or old files elsewhere in {directory}.")
+    if free < min_free_gb:
+        logging.log(NOTICE, f"WARNING: Only {free} GB of disk space left in {directory}"
+                            f" ({used} GB used of the {limit} GB quota), which holds the regression"
+                            f" tests in {regression_dir}. {advice}")
+    if quota.group(4) and int(quota.group(4)) > 0.9 * int(quota.group(5)):
+        logging.log(NOTICE, f"WARNING: {directory} has {quota.group(4)} files, over 90% of its"
+                            f" quota of {quota.group(5)}. {advice}")
+
+
+def list_old(regression_dir: Path, state: dict):
+    """Print the baseline directories under develop/ that nothing refers to: not the baseline
+    (nor a link on the way to it), and not the run in progress. Failed runs moved aside by
+    --retry, and the shared clone that baselines used before each got its own, are listed too."""
+    develop = regression_dir / BASELINE_BRANCH
+    keep = set()
+    link = regression_dir / BASELINE_LINK
+    if link.is_symlink():
+        # every step from output.baseline to the real output: the link it names (which may be a
+        # link to an earlier baseline) and the real directory, each with its work directory
+        named = (link.parent / os.readlink(link)).absolute()
+        for path in (named, named.resolve()):
+            keep.add(Path(os.path.normpath(path)))
+            keep.add(Path(os.path.normpath(path.parent)))
+    if state.get("candidate"):
+        output_dir = Path(state["candidate"]["output_dir"]).absolute()
+        keep.update({output_dir, output_dir.parent})
+    old = sorted(entry for entry in develop.iterdir()
+                 if Path(os.path.normpath(entry.absolute())) not in keep) if develop.is_dir() else []
+    if not old:
+        print(f"Nothing in {develop} is out of use.")
+        return
+    print("These are not the baseline, part of the way to it, or in progress, so they can be removed:")
+    for entry in old:
+        what = ("a link" if entry.is_symlink() else
+                "a failed run moved aside by --retry" if ".failed_" in entry.name else
+                "the clone shared by baselines before each got its own" if entry.name == "dtc-vx-workflow" else
+                "only a link to an earlier baseline" if (entry / f"output.{entry.name}").is_symlink() else
+                "an old baseline")
+        print(f"  {entry}  ({what})")
+    print(f"The baseline itself is {link.resolve() if link.is_symlink() else 'not set'}.")
 
 
 def read_expt_statuses(monitor_file: Path) -> dict:
