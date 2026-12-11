@@ -117,7 +117,8 @@ def run(args, regression_dir: Path) -> int:
     if develop_sha in failed and not args.dry_run:
         # Move the failed run's output aside (it is kept), so that launch() starts a new run
         # rather than following the old one
-        old_dir = regression_dir / BASELINE_BRANCH / f"output.{develop_sha[:7]}"
+        # The whole work directory, so the new run gets a fresh clone and conda too
+        old_dir = baseline_output_dir(regression_dir, develop_sha).parent
         moved = None
         if old_dir.exists():
             moved = old_dir.with_name(f"{old_dir.name}.failed_{datetime.now():%Y%m%d%H%M%S}")
@@ -284,6 +285,14 @@ def sync_state(regression_dir: Path, state: dict):
                         f" {os.readlink(link) if current else 'nothing'}. Recorded this in {HISTORY_FILE}.")
 
 
+def baseline_output_dir(regression_dir: Path, sha: str) -> Path:
+    """Where the baseline run of a commit goes: each commit gets its own work directory, with a
+    fresh clone and conda (as PR tests do), so that a change to a conda environment is picked up
+    by the next baseline: develop/<sha7>/dtc-vx-workflow and develop/<sha7>/output.<sha7>.
+    (Baselines made before this layout are in develop/output.<sha7>; links to them still work.)"""
+    return regression_dir / BASELINE_BRANCH / sha[:7] / f"output.{sha[:7]}"
+
+
 def get_remote_head(clone_https: bool) -> str:
     repo = f"https://github.com/{WORKFLOW_REPO}" if clone_https else f"git@github.com:{WORKFLOW_REPO}"
     result = subprocess.run(["git", "ls-remote", repo, f"refs/heads/{BASELINE_BRANCH}"],
@@ -309,7 +318,7 @@ def get_baseline_commit(regression_dir: Path):
 
 def launch(args, regression_dir: Path, state: dict, sha: str):
     short_sha = sha[:7]
-    output_dir = regression_dir / BASELINE_BRANCH / f"output.{short_sha}"
+    output_dir = baseline_output_dir(regression_dir, sha)
 
     if output_dir.exists():
         # Probably a run launched by hand; follow it rather than refusing to do anything
@@ -320,7 +329,8 @@ def launch(args, regression_dir: Path, state: dict, sha: str):
         cmd = [sys.executable, str(Path(__file__).resolve().parent / "run_regression.py"),
                "--branch", BASELINE_BRANCH, "--commit", short_sha,
                "--account", str(args.account), "--machine", str(args.machine),
-               "--regression_dir", str(regression_dir), "--procs", str(args.procs)]
+               "--regression_dir", str(regression_dir), "--work_dir", str(output_dir.parent),
+               "--procs", str(args.procs)]
         if args.clone_https:
             cmd.append("--clone_https")
         if args.conda_loc:

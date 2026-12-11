@@ -596,8 +596,8 @@ def reuse_baseline(args, regression_dir: Path, pr_root: Path) -> bool:
     """If develop has moved on to a commit whose files are identical to those of a tested PR merge
     commit, and that test passed with output matching the current baseline, the baseline output
     is valid for the new commit too. Then, instead of rebuilding the baseline, name the current
-    output after the new commit (develop/output.<new> -> the current output directory) and point
-    output.baseline at that. Return True if this was done (or would be, in a dry run)."""
+    output after the new commit (develop/<new>/output.<new> -> the current output directory) and
+    point output.baseline at that. Return True if this was done (or would be, in a dry run)."""
     state = ub.load_state(regression_dir)
     if not args.dry_run:
         ub.sync_state(regression_dir, state)
@@ -605,7 +605,7 @@ def reuse_baseline(args, regression_dir: Path, pr_root: Path) -> bool:
     if state.get("candidate") or not baseline_sha:
         return False
     develop_sha = ub.get_remote_head(True)
-    new_dir = regression_dir / BASELINE_BRANCH / f"output.{develop_sha[:7]}"
+    new_dir = ub.baseline_output_dir(regression_dir, develop_sha)
     if develop_sha.startswith(baseline_sha) or new_dir.exists() or new_dir.is_symlink():
         return False
     baseline = (regression_dir / ub.BASELINE_LINK).resolve()
@@ -630,8 +630,9 @@ def reuse_baseline(args, regression_dir: Path, pr_root: Path) -> bool:
     if args.dry_run:
         logging.log(NOTICE, f"DRY RUN: would reuse the baseline output for {develop_sha[:7]}: {how}")
         return True
-    # A relative link (as output.baseline is) when the output is in the same directory
-    target = Path(baseline.name) if baseline.parent == new_dir.parent.resolve() else baseline
+    # A relative link (as output.baseline is), so the regression directory can be moved
+    new_dir.parent.mkdir(parents=True, exist_ok=True)
+    target = Path(os.path.relpath(baseline, new_dir.parent.resolve()))
     new_dir.symlink_to(target, target_is_directory=True)
     ub.set_baseline(regression_dir, state, new_dir, develop_sha, "reused without a rebuild", how,
                     pr=info["pr"], merge_sha=info["merge_sha"], test_dir=str(test_dir))

@@ -76,14 +76,14 @@ Run `tail -f` on it to see the progress of the tests.
 ### Generating/Updating the Baseline Output
 
 The baseline is the output of the regression tests for the latest commit on the develop branch.
-The **output.baseline** symbolic link in the regression directory points at it, e.g. `output.baseline -> develop/output.58b25e7`.
+The **output.baseline** symbolic link in the regression directory points at it, e.g. `output.baseline -> develop/58b25e7/output.58b25e7`.
 The baseline is current when that commit is the top of develop.
 
 The `update_baseline.py` script keeps the baseline current. Each call does one step and exits:
 
 1. Asks GitHub for the commit at the top of develop.
 2. If **output.baseline** already points at the output for that commit, does nothing.
-3. If there is no test run of that commit yet, launches one with `run_regression.py` (in **{regression_dir}/develop/output.XXXXXXX**).
+3. If there is no test run of that commit yet, launches one with `run_regression.py`. Each commit gets its own work directory, **{regression_dir}/develop/XXXXXXX/**, with a fresh clone (**dtc-vx-workflow/**) and output (**output.XXXXXXX/**). The fresh clone builds its own conda, so a change to a conda environment on develop is picked up by the next baseline, as it is by PR tests; with one shared clone, the existing environment would be used as is. (Baselines made before this layout are in **develop/output.XXXXXXX**; they still work.)
 4. If a run is in progress, checks whether it has finished. When it has, and every experiment is COMPLETE, it points **output.baseline** at the new output. If any experiment failed, or the run stalled (no log or monitor file updates for `--stall_hours`) or timed out (`--timeout_hours` after launch), the old baseline is kept and the failure is recorded, so the same commit is not run again on the next call.
 
 If develop moves while a run is in progress, the run is followed to the end (and promoted if it passes) before the new top of develop is run.
@@ -130,11 +130,11 @@ The same command can be run by hand at any time; add `--dry_run` to see what it 
 If a baseline run fails because of a known problem, accept it anyway with:
 
 ```
-./tests/regression/update_baseline.py --regression_dir ${regression_dir} --promote ${regression_dir}/develop/output.XXXXXXX
+./tests/regression/update_baseline.py --regression_dir ${regression_dir} --promote ${regression_dir}/develop/XXXXXXX/output.XXXXXXX
 ```
 
 `--promote` is also the way to set up the first baseline on a new machine from an existing run.
-To run a failed commit again, add `--retry`: the failed run's output is moved to **output.XXXXXXX.failed_<time>** (and kept), and a new run is launched. To accept a run that you fixed by hand (e.g. by rerunning a failed experiment), use `--promote` instead.
+To run a failed commit again, add `--retry`: the failed run's work directory is moved to **develop/XXXXXXX.failed_<time>** (and kept), and a new run is launched with a fresh clone. To accept a run that you fixed by hand (e.g. by rerunning a failed experiment), use `--promote` instead.
 
 ### Running on a Branch
 
@@ -276,9 +276,9 @@ Comments are still posted when a request is skipped or can't be started (the PR'
 
 #### Skipping the baseline rebuild after a merge
 
-Merging a PR moves develop on, which would normally mean rebuilding the baseline. That rebuild is skipped when the new commit's files are identical to those of a PR merge commit that was tested here, and whose test passed (every experiment completed and the output matched the current baseline). Then the existing baseline output is also the output of the new commit, so `auto_rt.py` links **develop/output.<new commit>** to the current baseline's output directory and points **output.baseline** at that link, and PR testing carries on without waiting.
+Merging a PR moves develop on, which would normally mean rebuilding the baseline. That rebuild is skipped when the new commit's files are identical to those of a PR merge commit that was tested here, and whose test passed (every experiment completed and the output matched the current baseline). Then the existing baseline output is also the output of the new commit, so `auto_rt.py` links **develop/<new commit>/output.<new commit>** to the current baseline's output directory and points **output.baseline** at that link, and PR testing carries on without waiting.
 
-Identical files are checked by comparing git tree hashes, so this works for squash, merge and rebase merges. It only applies when nothing else was merged into develop in between and nothing was pushed to the PR after its test; otherwise the trees differ and the baseline is rebuilt as usual. A PR whose output differed from the baseline always triggers a rebuild. Since these links point at an earlier **develop/output.XXXXXXX** directory, don't delete that directory while the baseline still points at it, even indirectly (`readlink -f output.baseline` shows the real directory).
+Identical files are checked by comparing git tree hashes, so this works for squash, merge and rebase merges. It only applies when nothing else was merged into develop in between and nothing was pushed to the PR after its test; otherwise the trees differ and the baseline is rebuilt as usual. A PR whose output differed from the baseline always triggers a rebuild. Since these links point at an earlier baseline output directory, don't delete that directory while the baseline still points at it, even indirectly (`readlink -f output.baseline` shows the real directory).
 
 #### GitHub token
 
