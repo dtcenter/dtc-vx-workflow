@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 
 import argparse
+import json
+import socket
 import subprocess
 import sys
 import shlex
 from pathlib import Path
 
-from regression_baseline import BASELINE_COMMIT, BASELINE_BRANCH
-from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR
+from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, EXIT_STATUS_FILE, LAUNCH_INFO_FILE
 
 def main():
 
@@ -15,8 +16,10 @@ def main():
 
     print(f"Regression directory: {args.regression_dir}")
 
-    branch_or_pr_dir = f"pr_{args.pr}" if args.pr else args.branch
-    branch_or_pr_dir = Path(args.regression_dir) / branch_or_pr_dir
+    if args.work_dir:
+        branch_or_pr_dir = Path(args.work_dir)
+    else:
+        branch_or_pr_dir = Path(args.regression_dir) / (f"pr_{args.pr}" if args.pr else args.branch)
     workflow_repo_dir = Path(branch_or_pr_dir) / WORKFLOW_REPO.split('/')[-1]
 
     setup_repo_dir(args, workflow_repo_dir)
@@ -45,22 +48,8 @@ def main():
 
         launch_tests(args, workflow_repo_dir, output_path)
 
-    # if running baseline, update symbolic link for baseline output dir
-    if args.baseline:
-        baseline_dir = Path(args.regression_dir) / "output.baseline"
-        print(f"Updating symbolic link output.baseline to point to {output_path}")
-
-        # remove link if it exists already
-        if baseline_dir.is_symlink():
-            print(f"Removing existing symbolic link: {baseline_dir}")
-            baseline_dir.unlink()
-
-        baseline_dir.symlink_to(output_path, target_is_directory=True)
-
 def read_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run regression tests")
-    parser.add_argument("--baseline", action="store_true",
-                        help="Run tests for baseline commit. Ignore branch/pr/commit args.")
     parser.add_argument("--branch", help="Branch to run tests for.")
     parser.add_argument("--pr", help="Pull request to run tests for")
     parser.add_argument("--commit", help="Specific commit to run tests for")
@@ -68,8 +57,14 @@ def read_args() -> argparse.Namespace:
     parser.add_argument("--machine", required=True, help="Machine to run jobs")
     parser.add_argument("--regression_dir", default=DEFAULT_REGRESSION_DIR,
                         help=f"Directory to run regression tests (default: {DEFAULT_REGRESSION_DIR})")
+    parser.add_argument("--work_dir",
+                        help="Directory for the clone and the test output (default:"
+                             " {regression_dir}/{branch} or {regression_dir}/pr_{pr})")
+    parser.add_argument("--expect_head",
+                        help="With --pr: stop without running the tests unless the head commit of"
+                             " the PR starts with this SHA")
     parser.add_argument("--clone_https", action="store_true",
-                        help="Clone via https instead of ssh", )
+                        help="Clone and fetch via https instead of ssh (also switches an existing clone to https)")
     parser.add_argument("-t", "--tests", type=str, nargs="*",default=["all"],
                         help="Defines tests to run (default: all)."
                              " Matches format expected by run_we2e_tests.py script.")
@@ -97,22 +92,14 @@ def read_args() -> argparse.Namespace:
             print(f"ERROR: Not a conda installation (no etc/profile.d/conda.sh): {args.conda_loc}")
             sys.exit(1)
 
-    # if baseline is requested, set branch and commit to baseline values and unset pr arg
-
-    if args.baseline:
-        args.branch = BASELINE_BRANCH
-        args.commit = BASELINE_COMMIT
-        args.pr = None
-
-        # tests argument cannot be provided if baseline argument is requested
-        if args.tests != ["all"]:
-            print("ERROR: Cannot specify --baseline and a subset of tests with --tests")
-            sys.exit(1)
-
     # error if pr is requested and a branch or commit is also requested
 
     if args.pr and (args.branch or args.commit):
         print("ERROR: Cannot specify --branch or --commit with --pr")
+        sys.exit(1)
+
+    if args.expect_head and not args.pr:
+        print("ERROR: --expect_head requires --pr")
         sys.exit(1)
 
     return args
@@ -133,6 +120,9 @@ def setup_repo_dir(args: argparse.Namespace, workflow_repo_dir: Path):
         repo_loc = f"https://github.com/{WORKFLOW_REPO}" if args.clone_https else f"git@github.com:{WORKFLOW_REPO}"
         run_command(f"git clone {repo_loc} {workflow_repo_dir}")
     else:
+        # an existing clone may have been made via ssh, which is not available from cron
+        if args.clone_https:
+            run_command(f"git -C {workflow_repo_dir} remote set-url origin https://github.com/{WORKFLOW_REPO}")
         # get the latest changes if the repo has already been cloned
         run_command(f"git -C {workflow_repo_dir} fetch origin")
 
@@ -141,6 +131,12 @@ def setup_repo_dir(args: argparse.Namespace, workflow_repo_dir: Path):
         merge_commit_id = f"refs/pull/{args.pr}/merge"
         run_command(f"git -C {workflow_repo_dir} fetch origin {merge_commit_id}")
         run_command(f"git -C {workflow_repo_dir} checkout FETCH_HEAD")
+        # the second parent of the merge commit is the head of the PR
+        if args.expect_head:
+            head = run_command(f"git -C {workflow_repo_dir} rev-parse HEAD^2")
+            if not head.startswith(args.expect_head):
+                print(f"ERROR: Head of PR {args.pr} is {head}, not the expected {args.expect_head}")
+                sys.exit(1)
     elif args.branch:
         run_command(f"git -C {workflow_repo_dir} checkout {args.branch}")
 
@@ -174,6 +170,12 @@ def launch_tests(args: argparse.Namespace, workflow_repo_dir: Path, output_path:
         f" --tests {' '.join(args.tests)} --expt_basedir {output_path}"
         f" --procs {args.procs}"
     )
+    # When the command ends, for whatever reason, write its exit status, so that a run that
+    # ended without finishing (e.g. the conda build or the test setup failed) is noticed at once
+    # instead of only when its files go stale. A subshell, so that nothing in it (e.g. an exit in
+    # setup_conda.sh) can skip writing the status.
+    status_file = shlex.quote(str(output_path / EXIT_STATUS_FILE))
+    cmd = f"( {cmd} ); echo $? > {status_file}.tmp && mv {status_file}.tmp {status_file}"
     nohup_log = output_path / "nohup.out"
 
     print(f"RUNNING: {cmd}")
@@ -184,7 +186,18 @@ def launch_tests(args: argparse.Namespace, workflow_repo_dir: Path, output_path:
     try:
         # run setup_conda.sh and end-to-end test script
 
-        subprocess.Popen(f"nohup bash -c '{cmd}' &", shell=True, cwd=output_path)
+        # Redirect output to nohup.out explicitly: nohup only does so when output is a terminal,
+        # so from cron (or a caller capturing output) the tests would otherwise write to the
+        # caller's pipe, and the caller would wait for them to finish. A new session detaches
+        # the tests from the caller entirely.
+        with open(nohup_log, "w") as log:
+            process = subprocess.Popen(["nohup", "bash", "-c", cmd], cwd=output_path,
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        # In a new session, the process leads its own process group, which every process it
+        # starts joins: record it, so that a run that hangs can be stopped as a whole
+        (output_path / LAUNCH_INFO_FILE).write_text(json.dumps(
+            {"pgid": process.pid, "host": socket.gethostname()}) + "\n")
 
     except Exception as e:
         print(f"Failed to launch test command: {e}")
