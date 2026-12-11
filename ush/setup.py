@@ -154,9 +154,21 @@ def load_config_for_setup(ushdir, default_config_path, user_config_path):
 
     return default_config
 
-def check_bad_settings(cfg):
+def check_for_obsolete_settings(cfg):
     # pylint: disable=too-many-statements
-    """Checks initial config for deprecated or incorrect settings"""
+    """Check the experiment config for obsolete settings, i.e. settings that have been renamed,
+    moved to another section, or removed.
+
+    Each obsolete setting found is reported with what to use instead, if anything.  All of them
+    are reported together, so that they can be fixed at once.
+
+    Args:
+        cfg (uwtools.api.config.YAMLConfig): The experiment config.
+
+    Raises:
+        KeyError: If the config contains obsolete settings.  The messages that describe them
+                  are logged before the exception is raised.
+    """
     logger = logging.getLogger(__name__)
 
     msg=''
@@ -200,8 +212,10 @@ def check_bad_settings(cfg):
                 msg+="gridstat settings have been moved to top-level `gridstat` section\n"
             if bad.get("pointstat"):
                 msg+="pointstat settings have been moved to top-level `pointstat` section\n"
-            else:
-                msg+="unknown key {bad}, see config_defaults.yaml for valid settings\n"
+            if unknown:=[key for key in bad if key not in ("gridstat", "pointstat")]:
+                msg+="verification_resources:execution:deterministic has unknown key(s) "
+                msg+=f"{unknown}\n"
+                msg+="see config_defaults.yaml for valid settings\n"
         if bad:=ex.get("ensemble"):
             if bad.get("genensprod"):
                 msg+="verification_resources:execution:ensemble contains invalid key `genensprod`\n"
@@ -211,12 +225,16 @@ def check_bad_settings(cfg):
                 msg+="These settings have been moved to top-level `ensemblestat` section\n"
             if bad.get("gridstat"):
                 msg+="verification_resources:execution:ensemble contains invalid key `gridstat`\n"
-                msg+="These settings have been moved to top-level `gridstat_ens` section\n"
+                msg+="These settings have been moved to top-level `gridstat_ensmean` and "
+                msg+="`gridstat_ensprob` sections\n"
             if bad.get("pointstat"):
                 msg+="verification_resources:execution:ensemble contains invalid key `pointstat`\n"
-                msg+="These settings have been moved to top-level `pointstat_ens` section\n"
-            else:
-                msg+="unknown key {bad}, see config_defaults.yaml for valid settings"
+                msg+="These settings have been moved to top-level `pointstat_ensmean` and "
+                msg+="`pointstat_ensprob` sections\n"
+            known_keys = ("genensprod", "ensemblestat", "gridstat", "pointstat")
+            if unknown:=[key for key in bad if key not in known_keys]:
+                msg+=f"verification_resources:execution:ensemble has unknown key(s) {unknown}\n"
+                msg+="see config_defaults.yaml for valid settings\n"
     if bt:=cfg.get("platform").get("BEST_TRACK"):
         msg+=f"Config file contains invalid key `platform: BEST_TRACK`:\n{bt}\n"
         msg+="The variable `BEST_TRACK` has been renamed to `BEST_TRACK_DIR`\n"
@@ -236,8 +254,6 @@ def check_bad_settings(cfg):
         logger.critical("The following problems with your config must be fixed:")
         logger.critical(msg)
         raise KeyError("Invalid key(s) found in config.yaml file; see above messages for details")
-
-    return cfg
 
 
 # Paths of the keys that check_for_unknown_keys() accepts in the user config,
@@ -385,12 +401,12 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
             }
         )
 
-    # Check for invalid or deprecated settings
-    expt_config=check_bad_settings(expt_config)
+    # Check for settings that have been renamed, moved or removed.
+    check_for_obsolete_settings(expt_config)
 
-    # Check that every key in the user config is a workflow setting.  (This is
-    # done after check_bad_settings() so that settings that have been renamed
-    # or removed get the more specific messages printed there.)
+    # Check that every key in the user config is a workflow setting.  This is
+    # done after check_for_obsolete_settings() so that settings that have been
+    # renamed or removed get the more specific messages printed there.
     machine_file = Path(ushdir) / "machine" / f"{expt_config['user']['MACHINE'].lower()}.yaml"
     check_for_unknown_keys(user_config_fp, default_config_fp, machine_file)
 
