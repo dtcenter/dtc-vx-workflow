@@ -9,3 +9,7 @@ NOT_RUN = "NOT RUN"
 
 # branch whose latest commit is the regression baseline (see update_baseline.py)
 BASELINE_BRANCH = "develop"
+
+# file in a test output directory that the launched test command writes its exit status to, so
+# that a run that ended without finishing is noticed at once (see run_regression.py)
+EXIT_STATUS_FILE = "exit_status"

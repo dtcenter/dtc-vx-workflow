@@ -84,7 +84,7 @@ The `update_baseline.py` script keeps the baseline current. Each call does one s
 1. Asks GitHub for the commit at the top of develop.
 2. If **output.baseline** already points at the output for that commit, does nothing.
 3. If there is no test run of that commit yet, launches one with `run_regression.py`. Each commit gets its own work directory, **{regression_dir}/develop/XXXXXXX/**, with a fresh clone (**dtc-vx-workflow/**) and output (**output.XXXXXXX/**). The fresh clone builds its own conda, so a change to a conda environment on develop is picked up by the next baseline, as it is by PR tests; with one shared clone, the existing environment would be used as is. (Baselines made before this layout are in **develop/output.XXXXXXX**; they still work.)
-4. If a run is in progress, checks whether it has finished. When it has, and every experiment is COMPLETE, it points **output.baseline** at the new output. If any experiment failed, or the run stalled (no log or monitor file updates for `--stall_hours`) or timed out (`--timeout_hours` after launch), the old baseline is kept and the failure is recorded, so the same commit is not run again on the next call.
+4. If a run is in progress, checks whether it has finished. When it has, and every experiment is COMPLETE, it points **output.baseline** at the new output. If any experiment failed, the test command exited without finishing (it writes its exit status to **exit_status** in the output directory, so e.g. a failed conda build is noticed on the next call), or the run stalled (no log or monitor file updates for `--stall_hours`) or timed out (`--timeout_hours` after launch), the old baseline is kept and the failure is recorded, so the same commit is not run again on the next call.
 
 If develop moves while a run is in progress, the run is followed to the end (and promoted if it passes) before the new top of develop is run.
 
@@ -259,6 +259,12 @@ The queue is kept on disk, one directory per PR and one subdirectory per request
 The state of a request follows from which of these files exist: with no output directory it is waiting; with an output directory, it is running; with **run_result.json**, it is waiting for its diff job to be submitted, then being diffed (until **diff_exit** appears), and then reported; with **result.json**, it is done. Every request gets a fresh clone and builds a new conda installation, so changes to the conda environments are always tested; the clones take a few GB each, so remove old requests from time to time.
 
 Everything is logged to **{regression_dir}/logs/auto_rt.log**, and as with `update_baseline.py`, only events are printed (and so mailed by cron).
+
+When something goes wrong, `auto_rt.py` reports it (and so cron mails it) on every call until it is dealt with, and carries on with whatever it still can:
+
+- If GitHub or the network is down, no PRs are queued or launched, but running tests and the baseline are still looked after.
+- If a failed baseline run is holding up queued PR tests, a warning names the waiting PRs and gives the `--promote` and `--retry` commands.
+- A test request whose files are damaged is reported and skipped, without stopping the others.
 
 #### Status labels and notifications
 

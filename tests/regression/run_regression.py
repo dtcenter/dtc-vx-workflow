@@ -6,7 +6,7 @@ import sys
 import shlex
 from pathlib import Path
 
-from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR
+from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, EXIT_STATUS_FILE
 
 def main():
 
@@ -168,6 +168,12 @@ def launch_tests(args: argparse.Namespace, workflow_repo_dir: Path, output_path:
         f" --tests {' '.join(args.tests)} --expt_basedir {output_path}"
         f" --procs {args.procs}"
     )
+    # When the command ends, for whatever reason, write its exit status, so that a run that
+    # ended without finishing (e.g. the conda build or the test setup failed) is noticed at once
+    # instead of only when its files go stale. A subshell, so that nothing in it (e.g. an exit in
+    # setup_conda.sh) can skip writing the status.
+    status_file = shlex.quote(str(output_path / EXIT_STATUS_FILE))
+    cmd = f"( {cmd} ); echo $? > {status_file}.tmp && mv {status_file}.tmp {status_file}"
     nohup_log = output_path / "nohup.out"
 
     print(f"RUNNING: {cmd}")

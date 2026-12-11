@@ -40,7 +40,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BRANCH
+from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BRANCH, EXIT_STATUS_FILE
 
 EXIT_CURRENT = 0
 EXIT_ERROR = 1
@@ -415,6 +415,13 @@ def evaluate_run(output_dir: Path, launched: str, stall_hours: float, timeout_ho
         if bad:
             return "FAILED", f"{len(bad)} of {len(statuses)} experiments did not complete: {', '.join(bad)}"
         return "PASSED", f"All {len(statuses)} experiments completed."
+
+    # The launched command writes its exit status when it ends, finished or not
+    exit_file = output_dir / EXIT_STATUS_FILE
+    if exit_file.is_file():
+        code = exit_file.read_text().strip()
+        return "FAILED", (f"the test command exited (status {code}) before all experiments"
+                          f" finished; see {output_dir / 'nohup.out'}")
 
     now = time.time()
     hours_running = (now - datetime.fromisoformat(launched).timestamp()) / 3600

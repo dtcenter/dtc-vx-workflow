@@ -153,6 +153,7 @@ def advance(args, github, regression_dir: Path, pr_root: Path, github_ok: bool):
                                        clone_https=True)
     if ub.run(baseline_args, regression_dir) != ub.EXIT_CURRENT:
         logging.info("Baseline is not current; not launching PR tests")
+        report_blocked_queue(regression_dir, pr_root)
         return
 
     # 4. Launch the next PR test
@@ -160,6 +161,30 @@ def advance(args, github, regression_dir: Path, pr_root: Path, github_ok: bool):
         logging.info("No GitHub access; not launching PR tests")
         return
     launch_next_test(args, github, pr_root)
+
+
+def report_blocked_queue(regression_dir: Path, pr_root: Path):
+    """If a failed baseline run is holding up queued PR tests, say so on every call (and so in
+    every cron mail) until someone deals with it: nothing else will."""
+    state = ub.load_state(regression_dir)
+    failed = state.get("failed", {})
+    if state.get("candidate") or not failed:
+        return
+    develop_sha = ub.get_remote_head(True)
+    if develop_sha not in failed:
+        return
+    waiting = sorted({read_info(d)["pr"] for d in all_tests(pr_root) if test_state(d) == "QUEUED"})
+    if not waiting:
+        return
+    output_dir = ub.baseline_output_dir(regression_dir, develop_sha)
+    logging.log(NOTICE, f"WARNING: PR testing is on hold: the baseline run of {BASELINE_BRANCH}"
+                        f" {develop_sha[:7]} failed ({failed[develop_sha]}), and PR tests are only"
+                        f" run against a current baseline. Waiting: "
+                        f"{', '.join(f'#{n}' for n in waiting)}.\n"
+                        f"To accept the run anyway: update_baseline.py --regression_dir {regression_dir}"
+                        f" --promote {output_dir}\n"
+                        f"To run it again: update_baseline.py --regression_dir {regression_dir}"
+                        " --account ... --machine ... --retry")
 
 
 def poll_github(args, github, pr_root: Path) -> bool:
@@ -178,6 +203,13 @@ def poll_github(args, github, pr_root: Path) -> bool:
     except TokenError as e:
         logging.log(NOTICE, f"ERROR: {e}\nPR testing is on hold until this is fixed; the baseline is"
                             " still kept current. See \"GitHub token\" in tests/regression/README.md.")
+        return False
+    except Exception as e:
+        # e.g. GitHub is down or rate limiting, or the network is: carry on with everything that
+        # doesn't need GitHub (running tests and the baseline), and try again next time
+        logging.log(NOTICE, f"ERROR: Could not check GitHub for labeled PRs: {e}\nNo PR tests are"
+                            " queued or launched on this call; running tests and the baseline are"
+                            " still looked after.")
         return False
     return True
 
@@ -389,44 +421,56 @@ def process_active_tests(args, github, regression_dir: Path, pr_root: Path) -> b
     ends, report the results on the PR. Return True if a test run or diff job is still going."""
     busy = False
     for test_dir in all_tests(pr_root):
-        state = test_state(test_dir)
-        info = read_info(test_dir)
-        name = f"PR #{info['pr']} test {test_dir.name}"
-
-        if state == "LAUNCHED":
-            status, detail = ub.evaluate_run(output_dir(test_dir), info["launched"],
-                                             args.stall_hours, args.timeout_hours)
-            logging.info(f"{name}: {status} {detail}")
-            if status == "RUNNING":
-                busy = True
-                continue
-            if args.dry_run:
-                logging.log(NOTICE, f"DRY RUN: {name} run ended: {status}: {detail}; would"
-                                    f" {'submit the diff job' if status in ('PASSED', 'FAILED') else 'report it'}")
-                busy = True
-                continue
-            write_json(test_dir / RUN_RESULT_FILE, {"status": status, "detail": detail, "ended": now()})
-            logging.log(NOTICE, f"{name} run ended: {status}: {detail}")
-            state = test_state(test_dir)
-
-        if state == "DIFF_PENDING":
-            if args.dry_run:
-                logging.log(NOTICE, f"DRY RUN: would submit the diff job for {name}")
-            else:
-                submit_diff(args, regression_dir, test_dir)
-            busy = True
-            continue
-
-        if state == "DIFFING":
-            if not diff_finished(args, test_dir):
-                busy = True
-                continue
-            state = "REPORTING"
-
-        if state == "REPORTING":
-            report(args, github, test_dir)
-
+        # One broken request (e.g. a damaged file) is reported, on every call until it is fixed or
+        # removed, but doesn't stop the others
+        try:
+            busy = process_test(args, github, regression_dir, test_dir) or busy
+        except Exception:
+            logging.exception(f"ERROR: Could not process {test_dir}; skipping it. Fix or remove it"
+                              " (see \"Cancelling a request and cleaning up\" in the README).")
     return busy
+
+
+def process_test(args, github, regression_dir: Path, test_dir: Path) -> bool:
+    """Move one test request along (see process_active_tests). Return True if it is busy."""
+    state = test_state(test_dir)
+    info = read_info(test_dir)
+    name = f"PR #{info['pr']} test {test_dir.name}"
+
+    if state == "LAUNCHED":
+        # "launched" is written just after the launch; if that was interrupted, the output
+        # directory's creation is close enough
+        launched = info.get("launched") or datetime.fromtimestamp(
+            output_dir(test_dir).stat().st_mtime).isoformat(timespec="seconds")
+        status, detail = ub.evaluate_run(output_dir(test_dir), launched,
+                                         args.stall_hours, args.timeout_hours)
+        logging.info(f"{name}: {status} {detail}")
+        if status == "RUNNING":
+            return True
+        if args.dry_run:
+            logging.log(NOTICE, f"DRY RUN: {name} run ended: {status}: {detail}; would"
+                                f" {'submit the diff job' if status in ('PASSED', 'FAILED') else 'report it'}")
+            return True
+        write_json(test_dir / RUN_RESULT_FILE, {"status": status, "detail": detail, "ended": now()})
+        logging.log(NOTICE, f"{name} run ended: {status}: {detail}")
+        state = test_state(test_dir)
+
+    if state == "DIFF_PENDING":
+        if args.dry_run:
+            logging.log(NOTICE, f"DRY RUN: would submit the diff job for {name}")
+        else:
+            submit_diff(args, regression_dir, test_dir)
+        return True
+
+    if state == "DIFFING":
+        if not diff_finished(args, test_dir):
+            return True
+        state = "REPORTING"
+
+    if state == "REPORTING":
+        report(args, github, test_dir)
+
+    return False
 
 
 def submit_diff(args, regression_dir: Path, test_dir: Path):
@@ -856,10 +900,25 @@ def finish(args, test_dir: Path, status: str, detail: str):
 
 # --- the queue on disk ---
 
+# requests that couldn't be read, reported once per call
+_unreadable = set()
+
+
 def all_tests(pr_root: Path) -> list:
-    """All test requests, oldest first."""
-    tests = [d for pr_dir in pr_root.glob("pr_*") for d in test_dirs(pr_dir)]
-    return sorted(tests, key=lambda d: (read_info(d)["queued"], read_info(d)["pr"], d.name))
+    """All test requests that can be read, oldest first. One that can't be read (e.g. a damaged
+    pr_info.json) is reported, on every call until it is fixed or removed, and left out, so it
+    doesn't stop the others."""
+    tests = []
+    for test_dir in (d for pr_dir in pr_root.glob("pr_*") for d in test_dirs(pr_dir)):
+        try:
+            info = read_info(test_dir)
+            tests.append(((info["queued"], info["pr"], test_dir.name), test_dir))
+        except Exception as e:
+            if test_dir not in _unreadable:
+                _unreadable.add(test_dir)
+                logging.log(NOTICE, f"ERROR: Can't read the test request in {test_dir}, so it is"
+                                    f" ignored: {e!r}. Fix or remove it.")
+    return [test_dir for _, test_dir in sorted(tests)]
 
 
 def test_dirs(pr_dir: Path) -> list:
