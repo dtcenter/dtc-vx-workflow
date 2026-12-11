@@ -64,6 +64,16 @@ from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BR
 
 GITHUB_API = "https://api.github.com"
 DEFAULT_LABEL = "run_RT"
+# labels that show a PR's place in the queue; unlike comments, labels don't send email
+DEFAULT_PENDING_LABEL = "RT pending"
+DEFAULT_RUNNING_LABEL = "RT running"
+DEFAULT_ERROR_LABEL = "RT error"
+# test states in which a request counts as running (see test_state)
+RUNNING_STATES = ("LAUNCHED", "DIFF_PENDING", "DIFFING", "REPORTING")
+# final statuses (in result.json) of requests whose tests ran or were meant to, and which of
+# them get the error label; skipped and cancelled requests leave the earlier result standing
+OUTCOMES = ("PASSED", "FAILED", "LAUNCH_FAILED")
+ERROR_OUTCOMES = ("FAILED", "LAUNCH_FAILED")
 DEFAULT_TOKEN_FILE = "~/.config/dtc-vx-workflow/github_token"
 # directory in the regression directory for the PR test queue (it can also hold the clone that
 # cron runs this script from, as long as that is not named pr_*)
@@ -98,7 +108,9 @@ def main():
     try:
         github = GitHub(args, args.dry_run)
         if args.cancel:
-            return cancel(args, regression_dir / PR_ROOT / args.cancel)
+            status = cancel(args, regression_dir / PR_ROOT / args.cancel)
+            sync_labels(args, github, regression_dir / PR_ROOT)
+            return status
         if args.rediff:
             return rediff(args, regression_dir / PR_ROOT / args.rediff)
         if args.list_closed:
@@ -118,6 +130,16 @@ def run(args, github, regression_dir: Path):
     # A GitHub token problem puts PR testing on hold, but the rest carries on.
     github_ok = poll_github(args, github, pr_root)
 
+    advance(args, github, regression_dir, pr_root, github_ok)
+
+    # 5. Show each PR's place in the queue with labels, now that everything has moved along
+    if github_ok:
+        sync_labels(args, github, pr_root)
+
+
+def advance(args, github, regression_dir: Path, pr_root: Path, github_ok: bool):
+    """Steps 2-4 of run(): move the test in progress along, keep the baseline current, and
+    launch the next test when there is nothing else to do."""
     # 2. One test run at a time: a PR test is in progress until it has been diffed
     if process_active_tests(args, github, regression_dir, pr_root):
         return
@@ -191,6 +213,12 @@ def read_args() -> argparse.Namespace:
                         help="Passed to run_regression.py --procs (default: 1)")
     parser.add_argument("--label", default=DEFAULT_LABEL,
                         help=f"Label that requests a test of a PR (default: {DEFAULT_LABEL})")
+    parser.add_argument("--pending_label", default=DEFAULT_PENDING_LABEL,
+                        help=f"Label on a PR with a queued test (default: {DEFAULT_PENDING_LABEL})")
+    parser.add_argument("--running_label", default=DEFAULT_RUNNING_LABEL,
+                        help=f"Label on a PR whose test is in progress (default: {DEFAULT_RUNNING_LABEL})")
+    parser.add_argument("--error_label", default=DEFAULT_ERROR_LABEL,
+                        help=f"Label on a PR whose latest test failed (default: {DEFAULT_ERROR_LABEL})")
     parser.add_argument("--token_file", default=DEFAULT_TOKEN_FILE,
                         help="File holding the GitHub token, readable only by you; used when the"
                              f" GITHUB_TOKEN environment variable is not set (default: {DEFAULT_TOKEN_FILE})")
@@ -311,12 +339,12 @@ class GitHub:
         return json.loads(text) if text else None
 
 
-def labeled_prs(github, label) -> list:
-    query = urllib.parse.urlencode({"labels": label, "state": "open", "per_page": 100})
+def labeled_prs(github, label, state="open") -> list:
+    query = urllib.parse.urlencode({"labels": label, "state": state, "per_page": 100})
     issues = github.get(f"/repos/{WORKFLOW_REPO}/issues?{query}")
     # The issues API lists PRs too; only PRs are wanted
     numbers = sorted(issue["number"] for issue in issues if "pull_request" in issue)
-    logging.info(f"Open PRs labeled {label}: {numbers or 'none'}")
+    logging.info(f"{'Open' if state == 'open' else 'All'} PRs labeled {label}: {numbers or 'none'}")
     return numbers
 
 
@@ -352,12 +380,8 @@ def enqueue(args, github, pr_root: Path, number: int):
         test_dir.mkdir(parents=True)
         write_json(test_dir / INFO_FILE, info)
         logging.log(NOTICE, f"Queued PR #{number} {head[:7]} ({pr['title']}) in {test_dir}")
-
-    ahead = len([d for d in all_tests(pr_root) if test_state(d) in ("QUEUED", "LAUNCHED", "DIFF_PENDING", "DIFFING")]) - 1
-    github.comment(number,
-        f"Regression tests of {head[:7]} are queued on {args.machine} ({max(ahead, 0)} test run(s)"
-        " ahead of this one). Pushing new commits before the tests start cancels this request;"
-        f" re-apply the `{args.label}` label to test the new commits.")
+    # No comment: every comment emails everyone subscribed to the PR. The pending label, set by
+    # sync_labels, shows that the request was queued.
 
 
 def process_active_tests(args, github, regression_dir: Path, pr_root: Path) -> bool:
@@ -637,6 +661,48 @@ def same_tree(clone: Path, merge_sha, develop_sha: str) -> bool:
     return trees[0] == trees[1]
 
 
+def sync_labels(args, github, pr_root: Path):
+    """Set the pending, running and error labels from the queue on disk: a PR has the pending
+    label if it has a queued request, and the running label if it has one in progress. Otherwise,
+    it has the error label if its latest test failed (see ERROR_OUTCOMES). Working the labels out
+    from the queue each time (rather than adding and removing them step by step) puts them right
+    again after a failed call or a change by hand. Failures are reported but don't stop anything."""
+    wanted, outcome = {}, {}
+    for test_dir in all_tests(pr_root):  # oldest first, so the latest outcome wins
+        state = test_state(test_dir)
+        number = read_info(test_dir)["pr"]
+        labels = wanted.setdefault(number, set())
+        if state == "QUEUED":
+            labels.add(args.pending_label)
+        elif state in RUNNING_STATES:
+            labels.add(args.running_label)
+        else:
+            status = json.loads((test_dir / RESULT_FILE).read_text()).get("status")
+            if status in OUTCOMES:
+                outcome[number] = status
+    for number, labels in wanted.items():
+        if not labels and outcome.get(number) in ERROR_OUTCOMES:
+            labels.add(args.error_label)
+    try:
+        # PRs closed while queued or running have their labels removed too
+        have = {label: set(labeled_prs(github, label, state="all"))
+                for label in (args.pending_label, args.running_label, args.error_label)}
+        for label, numbers in have.items():
+            for number in sorted(set(wanted) | numbers):
+                if label in wanted.get(number, set()) and number not in numbers:
+                    github.change("POST", f"/repos/{WORKFLOW_REPO}/issues/{number}/labels",
+                                  {"labels": [label]}, what=f"add the {label} label to PR #{number}")
+                    logging.info(f"Added the {label} label to PR #{number}")
+                elif label not in wanted.get(number, set()) and number in numbers:
+                    github.change("DELETE", f"/repos/{WORKFLOW_REPO}/issues/{number}/labels/"
+                                            f"{urllib.parse.quote(label, safe='')}",
+                                  what=f"remove the {label} label from PR #{number}")
+                    logging.info(f"Removed the {label} label from PR #{number}")
+    except Exception as e:
+        logging.log(NOTICE, f"ERROR: Could not update the {args.pending_label}, {args.running_label}"
+                            f" and {args.error_label} labels: {e}\nThey will be set again on the next call.")
+
+
 def cancel(args, test_dir: Path) -> int:
     if not (test_dir / INFO_FILE).is_file():
         print(f"ERROR: Not a test request: {test_dir}")
@@ -772,8 +838,6 @@ def launch(args, github, test_dir: Path, info: dict) -> bool:
     write_json(test_dir / INFO_FILE, info)
     logging.log(NOTICE, f"Launched regression tests of PR #{number} {head[:7]}"
                         f" (merge commit {info['merge_sha']}): {output_dir(test_dir)}")
-    github.comment(number, f"Regression tests of {head[:7]} (merged with {BASELINE_BRANCH} as"
-                           f" {info['merge_sha']}) started on {args.machine}.")
     return True
 
 
