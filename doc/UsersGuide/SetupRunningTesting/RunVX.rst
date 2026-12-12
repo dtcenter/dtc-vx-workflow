@@ -557,15 +557,17 @@ and preprocess both types of files as needed. We refer to these collectively as 
 
 Adding VX Tasks to the Workflow
 ``````````````````````````````````
-To add verification tasks to the workflow, users must include the VX taskgroup files ``verify_pre.yaml``,
-``verify_det.yaml``, and/or ``verify_ens.yaml`` (all located in the ``parm/wflow`` directory) in the ``rocoto:
-tasks: taskgroups:`` section of ``config.yaml``.  :numref:`Table %s <VX-yamls>` specifies the set of workflow
-VX (meta)tasks that each ``verify_*.yaml`` file defines.  As implied above, users must add ``verify_pre.yaml``
-to  ``rocoto: tasks: taskgroups:`` anytime they want to run deterministic and/or ensemble VX because this
-contains VX preprocessing tasks that are required by both VX types.  Then users can add ``verify_det.yaml``
-to run deterministic VX on either a deterministic forecast or on each member of an ensemble forecast, they
-can add ``verify_ens.yaml`` to run ensemble VX on an ensemble forecast, or they can add both if they want to
-run both deterministic and ensemble VX on an ensemble forecast (where the deterministic VX is performed on
+To add verification tasks to the workflow, users must include the VX taskgroup files
+``get_obs.yaml``, ``preprocessing.yaml``, ``verify_det.yaml``, and/or ``verify_ens.yaml`` (all
+located in the ``parm/wflow`` directory) in the ``rocoto: tasks: taskgroups:`` section of
+``config.yaml``.  :numref:`Table %s <VX-yamls>` specifies the set of workflow VX (meta)tasks that
+each of these files defines.  As implied above, users must add ``get_obs.yaml`` and
+``preprocessing.yaml`` to ``rocoto: tasks: taskgroups:`` anytime they want to run deterministic
+and/or ensemble VX because these contain the obs retrieval and VX preprocessing tasks that are
+required by both VX types.  Then users can add ``verify_det.yaml`` to run deterministic VX on either
+a deterministic forecast or on each member of an ensemble forecast, they can add ``verify_ens.yaml``
+to run ensemble VX on an ensemble forecast, or they can add both if they want to run both
+deterministic and ensemble VX on an ensemble forecast (where the deterministic VX is performed on
 each member of the ensemble).
 
 .. _VX-yamls:
@@ -576,9 +578,12 @@ each member of the ensemble).
 
    * - Taskgroup File
      - Taskgroup Description
-   * - ``verify_pre.yaml``
-     - Defines (meta)tasks that run the VX preprocessing tasks that are prerequisites for both deterministic
-       and ensemble VX.
+   * - ``get_obs.yaml``
+     - Defines tasks that check for the obs files needed for VX and retrieve them from a data store
+       if they are missing.  These are prerequisites for both deterministic and ensemble VX.
+   * - ``preprocessing.yaml``
+     - Defines (meta)tasks that run the VX preprocessing tasks (on the obs and forecasts) that are
+       prerequisites for both deterministic and ensemble VX.
    * - ``verify_det.yaml``
      - Defines (meta)tasks that perform deterministic VX on a single forecast or on each member of an ensemble
        forecast (the latter requires ``DO_ENSEMBLE`` and ``NUM_ENS_MEMBERS`` in ``config.yaml`` to be set to
@@ -595,7 +600,8 @@ For example, to enable deterministic VX, ``rocoto: tasks: taskgroups:`` may be s
    rocoto:
      tasks:
        taskgroups: '{{ ["parm/wflow/prep.yaml", "parm/wflow/coldstart.yaml", "parm/wflow/post.yaml",
-                        "parm/wflow/verify_pre.yaml", "parm/wflow/verify_det.yaml"]|include }}'
+                        "parm/wflow/get_obs.yaml", "parm/wflow/preprocessing.yaml",
+                        "parm/wflow/verify_det.yaml"]|include }}'
 
 This setting can apply to either a deterministic or an ensemble forecast.  In the latter case, it will
 cause deterministic VX will be performed on each member of the ensemble (but not on the ensemble as a
@@ -612,7 +618,8 @@ ensemble VX for an ensemble forecast as well as deterministic VX for each member
    rocoto:
      tasks:
        taskgroups: '{{ ["parm/wflow/prep.yaml", "parm/wflow/coldstart.yaml", "parm/wflow/post.yaml",
-                        "parm/wflow/verify_pre.yaml", "parm/wflow/verify_det.yaml" "parm/wflow/verify_ens.yaml"]|include }}'
+                        "parm/wflow/get_obs.yaml", "parm/wflow/preprocessing.yaml",
+                        "parm/wflow/verify_det.yaml", "parm/wflow/verify_ens.yaml"]|include }}'
 
 If deterministic VX of each ensemble member is not desired, ``verify_det.yaml`` must be left out of the
 above.  Note that, as in the previous example, this setting of  ``rocoto: tasks: taskgroups:`` will cause
@@ -634,10 +641,10 @@ More information about configuring the ``rocoto:`` section can be found in :numr
 
 VX Taskgroup Organization and VX Field Groups
 `````````````````````````````````````````````````
-The VX (meta)tasks in the ``verify_*.yaml`` taskgroup files are described in detail in :numref:`Table %s
+The VX (meta)tasks in the VX taskgroup files are described in detail in :numref:`Table %s
 <VXWorkflowTasksTable>`.  They are organized as follows.
 
-The (meta)tasks in ``verify_pre.yaml`` each
+The (meta)tasks in ``get_obs.yaml`` and ``preprocessing.yaml`` each
 operate on a single observation (obs) type (except for ``metatask_check_for_fcst_files_all_mems``, which operates on the
 forecast(s) and checks for the presence of all necessary forecast files), while the ones in ``verify_det.yaml``
 and ``verify_ens.yaml`` operate on one or more verification field groups.  A verification field group
@@ -732,8 +739,10 @@ times for which no obs are available as having missing obs (see ``NUM_MISSING_OB
 
 Staging Observation Files
 ``````````````````````````````````
-The taskgroup in ``verify_pre.yaml`` defines a set of workflow tasks named ``get_obs_*``, where the ``*``
-represents any one of the supported obs types: :term:`CCPA`, :term:`NOHRSC`, :term:`MRMS`, :term:`NDAS`, :term:`GDAS`, :term:`AERONET`, and :term:`AIRNOW`. These ``get_obs_*`` tasks
+The taskgroup in ``get_obs.yaml`` defines a set of workflow tasks named ``get_obs_*``, where the
+``*`` represents any one of the supported obs types: :term:`CCPA`, :term:`NOHRSC`, :term:`MRMS`,
+:term:`NDAS`, :term:`GDAS`, :term:`AERONET`, :term:`AIRNOW`, ``GOESAOD``, and ``GOESADP``.
+These ``get_obs_*`` tasks
 will first check on disk for the existence of the obs files required for VX using the locations specified
 by the variables ``*_OBS_DIR`` and ``OBS_*_FN_TEMPLATES[1,3,...]`` in the ``verification:`` section of
 ``config.yaml``. The ``*_OBS_DIR``  are the base directories in which the obs files are or should be
@@ -807,14 +816,14 @@ and ``OBS_*_FN_TEMPLATES`` might be set as follows:
    ``OBS_AIRNOW_FN_TEMPLATES: [ 'PM', '{valid?fmt=%Y%m%d}/HourlyData_{valid?fmt=%Y%m%d%H}.dat' ]``
 
 Now further consider the CCPA obs type.  If one of the days encompassed by the forecast(s) is 20240429,
-then the ``get_obs_ccpa`` task associated with this day will check for the existence of the set of obs
+then the ``get_obs_CCPA`` task associated with this day will check for the existence of the set of obs
 files given by
 
 ``/path/to/UFS_SRW_data/develop/obs_data/ccpa/20240429/ccpa.t{HH}z.01h.hrap.conus.gb2``
 
 where ``{HH}`` takes on all hours of this day at which the verification requires CCPA obs.  For example,
 if performing (deterministic or ensemble) VX on 1-hour APCP for a 3-hour forecast that starts at 06z,
-``{HH}`` will take on the values 07, 08, and 09.  Then the files that ``get_obs_ccpa`` will look for
+``{HH}`` will take on the values 07, 08, and 09.  Then the files that ``get_obs_CCPA`` will look for
 are:
 
 .. code-block:: console
@@ -823,7 +832,7 @@ are:
    /path/to/UFS_SRW_data/develop/obs_data/ccpa/20240429/ccpa.t08z.01h.hrap.conus.gb2
    /path/to/UFS_SRW_data/develop/obs_data/ccpa/20240429/ccpa.t09z.01h.hrap.conus.gb2
 
-If all these exist, ``get_obs_ccpa`` will simply confirm their existence and will not need to retrieve
+If all these exist, ``get_obs_CCPA`` will simply confirm their existence and will not need to retrieve
 any files.  If not, it will try to retrieve the files from a data store such as NOAA HPSS and place them
 at the above locations.
 
@@ -859,11 +868,11 @@ Summary
 ``````````````
 In summary, users must take the following steps to enable VX tasks in the SRW App workflow:
 
-   #. Add the necessary VX taskgroup files ``verify_*.yaml`` to the ``rocoto: tasks: taskgroups:`` 
-      section of ``config.yaml``.  ``verify_pre.yaml`` must always be added; ``verify_det.yaml``
-      must be added to enable deterministic VX (either of a deterministic forecast or of each
-      member of an ensemble forecast); and ``verify_ens.yaml`` must be added to enable ensemble
-      VX (of an ensemble forecast as a whole).
+   #. Add the necessary VX taskgroup files to the ``rocoto: tasks: taskgroups:`` section of
+      ``config.yaml``.  ``get_obs.yaml`` and ``preprocessing.yaml`` must always be added;
+      ``verify_det.yaml`` must be added to enable deterministic VX (either of a deterministic
+      forecast or of each member of an ensemble forecast); and ``verify_ens.yaml`` must be added
+      to enable ensemble VX (of an ensemble forecast as a whole).
 
    #. If performing ensemble verification and/or deterministic verification of ensemble members
       (i.e. if the forecast to be verified is an ensemble), in the ``ensemble:`` section of ``config.yaml``
@@ -988,249 +997,227 @@ In addition to the baseline tasks described in :numref:`Table %s <WorkflowTasksT
    * - plot_allvars
      - Run the plotting task and, optionally, the difference plotting task
 
-The METplus verification tasks and metatasks that are included by default in ``verify_*.yaml`` are described in :numref:`Table %s <VXWorkflowTasksTable>`. The ``taskgroup`` entry after the name of each (meta)task indicates the taskgroup file that must be included in the user's ``config.yaml`` file under ``rocoto: tasks: taskgroups:`` in order for that (meta)task to be considered for inclusion in the workflow (see :numref:`Section %s <DefineWorkflow>` for details). Metatasks define a set of tasks in the workflow based on multiple values of one or more parameters such as the ensemble member index, the accumulation interval (for cumulative fields such as accumulated precipitation), and the name of the verification field group (see description of ``VX_FIELD_GROUPS`` in :numref:`Section %s <GeneralVXParams>`).
+.. _VXTaskNames:
+
+Names of the VX Tasks and Metatasks
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The names of the VX tasks are made of the same parts in the same order, so that the name of a
+task says what the task does and which data it works on:
+
+#. The tool or action.  A task that runs a METplus tool is named after the tool, spelled as in
+   METplus (e.g. ``PcpCombine``, ``PB2NC``, ``ASCII2NC``, ``Point2Grid``, ``GridStat``,
+   ``PointStat``, ``GenEnsProd``, ``EnsembleStat``).  The other tasks are named after what they
+   do (``get_obs``, ``check_for_fcst_files``).
+
+#. The data that the task works on:
+
+   * ``fcst_<product>`` for a task that processes forecast output, e.g.
+     ``PcpCombine_fcst_APCP03h`` or ``GenEnsProd_fcst_REFC``;
+   * ``obs_<OBTYPE>`` for a task that processes obs, followed by ``_<product>`` if the
+     processing of that obs type makes more than one product, e.g. ``PB2NC_obs_NDAS`` but
+     ``PcpCombine_obs_CCPA_APCP03h`` (one product per accumulation);
+   * ``<product>_vs_<OBTYPE>`` for a verification task, e.g. ``GridStat_APCP03h_vs_CCPA``.
+
+   Here ``<product>`` is the field group (see :numref:`Table %s <VXFieldGroupDescsTable>`),
+   followed, for a cumulative field group, by the accumulation in hours (e.g. ``APCP03h``), and
+   ``<OBTYPE>`` is the obs type, in uppercase.  The product is written the same way in all
+   three cases, so the forecast and obs tasks whose output a verification task compares are
+   easy to find.
+
+#. Which forecast the task works on, if it works on one forecast or verifies the ensemble mean
+   or probabilities: ``_mem<NNN>`` for the forecast of ensemble member ``<NNN>`` (``000`` for a
+   deterministic forecast), ``_ensmean`` for the ensemble mean, or ``_ensprob`` for the
+   ensemble probabilities.  Tasks that work on all members together (``GenEnsProd`` and
+   ``EnsembleStat``) have no such suffix.
+
+For example, these are the tasks that verify 3-hour accumulated precipitation (field group
+``APCP``) against CCPA obs, for member 1 of an ensemble and for the ensemble as a whole:
+
+.. code-block:: console
+
+   get_obs_CCPA                      PcpCombine_obs_CCPA_APCP03h
+   check_for_fcst_files_mem001       PcpCombine_fcst_APCP03h_mem001
+   GridStat_APCP03h_vs_CCPA_mem001
+   GenEnsProd_fcst_APCP03h           EnsembleStat_APCP03h_vs_CCPA
+   GridStat_APCP03h_vs_CCPA_ensmean  GridStat_APCP03h_vs_CCPA_ensprob
+
+These are the names that Rocoto shows (e.g. in the output of ``rocotostat``).  In the workflow
+configuration (under ``rocoto: tasks:``), the same names start with ``task_``, and the parts
+that vary are given by metatask variables (e.g.
+``task_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_mem#mem#``).
+
+A metatask is named like the tasks it contains, starting with ``metatask_`` instead of
+``task_``, but without the parts that it loops over.  Instead, its name ends with what it loops
+over: ``_all_mems`` for the ensemble members and ``_all_accums`` for the accumulations, or both,
+outermost loop first.  For example, ``metatask_GridStat_APCP_all_accums_all_mems`` contains, for
+each accumulation, a metatask (e.g. ``metatask_GridStat_APCP03h_vs_CCPA_all_mems``) that
+contains one ``GridStat_APCP03h_vs_CCPA_mem<NNN>`` task for each member.  An ``_ensmean`` or
+``_ensprob`` suffix comes after the loops (e.g. ``metatask_GridStat_APCP_all_accums_ensmean``).
+A metatask that does not loop (e.g. ``metatask_GenEnsProd_fcst_REFC``, which contains the single
+task ``GenEnsProd_fcst_REFC``) has no such ending.  The outermost metatasks, i.e. the ones
+defined at the top level of the taskgroup files, leave out the obs type (``_vs_<OBTYPE>``),
+since it is set in the configuration (``VX_OBTYPE_BY_FIELD_GROUP``) while their names are fixed.
+For example, ``metatask_EnsembleStat_REFC`` contains the task ``EnsembleStat_REFC_vs_MRMS``.
+
+The VX tasks and metatasks defined in the taskgroup files ``get_obs.yaml``, ``preprocessing.yaml``,
+``verify_det.yaml``, and ``verify_ens.yaml`` are described in :numref:`Table %s
+<VXWorkflowTasksTable>`. The taskgroup file after the name of each (meta)task must be included in
+the user's ``config.yaml`` file under ``rocoto: tasks: taskgroups:`` for that (meta)task to be
+considered for inclusion in the workflow (see :numref:`Section %s <DefineWorkflow>` for details).
+Of the (meta)tasks in these files, the workflow includes only those needed for the field groups in
+``VX_FIELD_GROUPS`` (see :numref:`Section %s <GeneralVXParams>`) and for their obs types (see
+:numref:`Table %s <VXFieldGroupDescsTable>`).  The (meta)tasks of ``verify_ens.yaml`` can only be
+included if ``DO_ENSEMBLE`` is set to ``True``.
+
+Each row of the table describes a set of (meta)tasks whose names follow the same pattern (see
+:numref:`Section %s <VXTaskNames>`).  In these names, ``<FG>`` stands for a field group,
+``<OBTYPE>`` for an obs type, ``<HH>`` for an accumulation in hours (e.g. ``03``), and ``<NNN>`` for
+the index of an ensemble member (``001``, ``002``, ... for an ensemble forecast, or ``000`` for a
+deterministic forecast).  Each row lists the values these stand for, and the names of the tasks as
+Rocoto shows them.
 
 .. _VXWorkflowTasksTable:
 
-.. list-table:: Default Verification (VX) Workflow Tasks and Metatasks in the SRW App
+.. list-table:: Default Verification (VX) Workflow Tasks and Metatasks
    :widths: 5 95
    :header-rows: 1
 
    * - Workflow (Meta)Task (``taskgroup``)
      - Task Description
 
-   * - :bolditalic:`task_get_obs_ccpa` (``get_obs.yaml``)
-     - Checks for existence of staged :term:`CCPA` obs files at locations specified by ``CCPA_OBS_DIR``
-       and ``OBS_CCPA_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
-       from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
-       in the workflow only if ``'APCP'`` is included in ``VX_FIELD_GROUPS``.
+   * - :bolditalic:`task_get_obs_<OBTYPE>` (``get_obs.yaml``)
+     - Checks for the existence of the staged ``<OBTYPE>`` obs files at the locations specified by
+       ``<OBTYPE>_OBS_DIR`` and ``OBS_<OBTYPE>_FN_TEMPLATES``.  If any files do not exist, it
+       attempts to retrieve all the files from a data store (e.g. NOAA :term:`HPSS`) and place them
+       in those locations.  There is one such task for each obs type (``<OBTYPE>`` = ``CCPA``,
+       ``NOHRSC``, ``MRMS``, ``NDAS``, ``GDAS``, ``AERONET``, ``AIRNOW``, ``GOESAOD``, ``GOESADP``),
+       and it runs once for each day for which obs are needed.  In Rocoto, these tasks are named
+       ``get_obs_<OBTYPE>``.  The task for an obs type is included in the workflow only if a field
+       group in ``VX_FIELD_GROUPS`` is verified against that obs type.
 
-   * - :bolditalic:`task_get_obs_nohrsc` (``get_obs.yaml``)
-     - Checks for existence of staged :term:`NOHRSC` obs files at locations specified by ``NOHRSC_OBS_DIR``
-       and ``OBS_NOHRSC_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
-       from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
-       in the workflow only if ``'ASNOW'`` is included in ``VX_FIELD_GROUPS``.
+   * - :bolditalic:`task_PB2NC_obs_<OBTYPE>` (``preprocessing.yaml``)
+     - Converts the ``<OBTYPE>`` obs prepbufr files to NetCDF format (``<OBTYPE>`` = ``NDAS``,
+       ``GDAS``).  In Rocoto, these tasks are named ``PB2NC_obs_<OBTYPE>``.  The task for an obs
+       type is included in the workflow only if ``'SFC'`` and/or ``'UPA'`` are included in
+       ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_BY_FIELD_GROUP`` sets the obs type of at least one of
+       them to that obs type.
 
-   * - :bolditalic:`task_get_obs_mrms` (``get_obs.yaml``)
-     - Checks for existence of staged :term:`MRMS` obs files at locations specified by ``MRMS_OBS_DIR``
-       and ``OBS_MRMS_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
-       from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
-       in the workflow only if ``'REFC'`` and/or ``'RETOP'`` are included in ``VX_FIELD_GROUPS``.
+   * - :bolditalic:`metatask_ASCII2NC_obs_<OBTYPE>` (``preprocessing.yaml``)
+     - Converts the ``<OBTYPE>`` obs in ASCII text format to NetCDF files that can be processed by
+       :term:`METplus` (``<OBTYPE>`` = ``AERONET``, ``AIRNOW``).  In Rocoto, the task under each of
+       these metatasks is named ``ASCII2NC_obs_<OBTYPE>``.  The metatask for ``AERONET`` is included
+       in the workflow only if ``'AOD'`` is included in ``VX_FIELD_GROUPS``, and the one for
+       ``AIRNOW`` only if ``'PM25'`` and/or ``'PM10'`` are included.
 
-   * - :bolditalic:`task_get_obs_ndas` (``get_obs.yaml``)
-     - Checks for existence of staged :term:`NDAS` obs files at locations specified by ``NDAS_OBS_DIR``
-       and ``OBS_NDAS_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
-       from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
-       in the workflow only if ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and
-       ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'NDAS'``.
+   * - :bolditalic:`task_Point2Grid_obs_GOESAOD` (``preprocessing.yaml``)
+     - Puts the GOESAOD obs on a grid, using the GOESADP obs for quality control.  In Rocoto, this
+       task is named ``Point2Grid_obs_GOESAOD``.  It is included in the workflow only if both
+       ``'GOESAOD'`` and ``'GOESADP'`` are included in ``VX_FIELD_GROUPS``.
 
-   * - :bolditalic:`task_get_obs_gdas` (``get_obs.yaml``)
-     - Checks for existence of staged :term:`GDAS` obs files at locations specified by ``GDAS_OBS_DIR``
-       and ``OBS_GDAS_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
-       from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
-       in the workflow only if ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and
-       ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'GDAS'``.
-
-   * - :bolditalic:`task_get_obs_aeronet` (``get_obs.yaml``)
-     - Checks for existence of staged :term:`AERONET` obs files at locations specified by ``AERONET_OBS_DIR``
-       and ``OBS_AERONET_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
-       from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
-       in the workflow only if ``'AOD'``is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`task_get_obs_airnow` (``get_obs.yaml``)
-     - Checks for existence of staged :term:`AIRNOW` obs files at locations specified by ``AIRNOW_OBS_DIR``
-       and ``OBS_AIRNOW_FN_TEMPLATES``.  If any files do not exist, it attempts to retrieve all the files
-       from a data store (e.g. NOAA :term:`HPSS`) and place them in those locations.  This task is included
-       in the workflow only if ``'PM25'`` and/or ``'PM10'`` are included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`task_run_MET_Pb2nc_obs_NDAS` (``preprocessing.yaml``)
-     - Converts NDAS obs prepbufr files to NetCDF format.  This task is included in the workflow only if
-       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'NDAS'``.
-
-   * - :bolditalic:`task_run_MET_Pb2nc_obs_GDAS` (``preprocessing.yaml``)
-     - Converts GDAS obs prepbufr files to NetCDF format.  This task is included in the workflow only if
-       ``'SFC'`` and/or ``'UPA'`` are included in ``VX_FIELD_GROUPS`` and ``VX_OBTYPE_BY_FIELD_GROUP`` sets their obs type to ``'GDAS'``.
-
-   * - :bolditalic:`metatask_ASCII2nc_obs` (``preprocessing.yaml``)
-     - Set of tasks that convert observations in ASCII text format to NetCDF files that can be processed by
-       :term:`METplus`; these observation types include AERONET and AIRNOW. This metatask is included in the
-       workflow only if ``'AOD'``, ``'PM25'``, or ``'PM10'`` are included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_PcpCombine_APCP_all_accums_obs_CCPA` (``preprocessing.yaml``)
-     - Set of tasks that generate NetCDF files containing observed APCP for the accumulation intervals
-       specified in ``VX_APCP_ACCUMS_HRS``.  Files for accumulation intervals larger than the one
-       provided in the obs are obtained by adding APCP values over multiple obs accumulation intervals.
-       For example, if the obs contain 1-hour accumulations and 3-hr accumulation is specified in ``VX_APCP_ACCUMS_HRS``,
-       then groups of 3 successive 1-hour APCP values in the obs are added to obtain the 3-hour values.
-       In Rocoto, the tasks under this metatask are named ``run_MET_PcpCombine_APCP{accum_intvl}h_obs_CCPA``,
-       where ``{accum_intvl}`` is the accumulation interval in hours (e.g., ``01``, ``03``, ``06``, etc.)
-       for which the task is being run.  This metatask is included in the workflow only if ``'APCP'`` is
-       included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_PcpCombine_ASNOW_all_accums_obs_NOHRSC` (``preprocessing.yaml``)
-     - Set of tasks that generate NetCDF files containing observed ASNOW for the accumulation intervals
-       specified in ``VX_ASNOW_ACCUMS_HRS``.  Files for accumulation intervals larger than the one
-       provided in the obs are obtained by adding ASNOW values over multiple obs accumulation intervals.
-       For example, if the obs contain 6-hour accumulations and 24-hr accumulation is specified in ``VX_ASNOW_ACCUMS_HRS``,
-       then groups of 4 successive 6-hour ASNOW values in the obs are added to obtain the 24-hour values.
-       In Rocoto, the tasks under this metatask are named ``run_MET_PcpCombine_ASNOW{accum_intvl}h_obs_NOHRSC``,
-       where ``{accum_intvl}`` is the accumulation interval in hours (e.g., ``06``, ``24``, etc.) for which
-       the task is being run.  This metatask is included in the workflow only if ``'ASNOW'`` is included in
-       ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_PcpCombine_fcst_PM_all_mems` (``preprocessing.yaml``)
-     - Set of tasks that convert the raw forecast output of particulate matter into the appropriate bins for
-       PM 2.5 and PM10. This metatask is included in the workflow only if ``'PM25'`` or ``'PM10'`` is included in
-       ``VX_FIELD_GROUPS``.
+   * - :bolditalic:`metatask_PcpCombine_obs_<OBTYPE>_all_accums` (``preprocessing.yaml``)
+     - Generate NetCDF files containing the observed accumulations of a cumulative field group for
+       the accumulations specified in ``VX_<FG>_ACCUMS_HRS``, for ``<OBTYPE>`` = ``CCPA`` (``<FG>``
+       = ``APCP``) and ``NOHRSC`` (``<FG>`` = ``ASNOW``).  Accumulations longer than the one
+       provided in the obs are obtained by adding the values over several obs accumulation
+       intervals.  For example, if the obs contain 1-hour accumulations and a 3-hour accumulation is
+       specified in ``VX_APCP_ACCUMS_HRS``, then groups of 3 successive 1-hour APCP values in the
+       obs are added to obtain the 3-hour values.  In Rocoto, the tasks under these metatasks are
+       named ``PcpCombine_obs_<OBTYPE>_<FG><HH>h`` (e.g. ``PcpCombine_obs_CCPA_APCP03h``).  The
+       metatask for ``CCPA`` is included in the workflow only if ``'APCP'`` is included in
+       ``VX_FIELD_GROUPS``, and the one for ``NOHRSC`` only if ``'ASNOW'`` is included.
 
    * - :bolditalic:`metatask_check_for_fcst_files_all_mems` (``preprocessing.yaml``)
-     - Set of tasks that ensure that the post-processed forecast files required for verification exist in
-       the locations specified by ``VX_FCST_INPUT_BASEDIR``, ``FCST_SUBDIR_TEMPLATE``, and ``FCST_FN_TEMPLATE``.
-       In Rocoto, the tasks under this metatask are named ``check_for_fcst_files_mem{mem_indx}``, where ``{mem_indx}``
-       is the index of the ensemble forecast member.  This takes on the values ``001``, ``002``, ... for an
-       ensemble of forecasts or just ``000`` for a single deterministic forecast.  This metatask is included
-       in the workflow if at least one other verification task or metatask is included.
+     - Check that the post-processed forecast files required for verification exist in the locations
+       specified by ``VX_FCST_INPUT_BASEDIR``, ``FCST_SUBDIR_TEMPLATE``, and ``FCST_FN_TEMPLATE``.
+       In Rocoto, the tasks under this metatask are named ``check_for_fcst_files_mem<NNN>``.  This
+       metatask is included in the workflow if ``VX_FIELD_GROUPS`` is not empty.
 
-   * - :bolditalic:`metatask_PcpCombine_APCP_all_accums_all_mems` (``preprocessing.yaml``)
-     - Set of tasks that generate NetCDF files containing forecast APCP for the accumulation intervals
-       specified in ``VX_APCP_ACCUMS_HRS``.  Files for accumulation intervals larger than the one
-       provided in the forecasts are obtained by adding APCP values over multiple forecast accumulation
-       intervals. For example, if the forecasts contain 1-hour accumulations, but 3-hr accumulation is specified
-       in ``VX_APCP_ACCUMS_HRS``, then groups of 3 successive 1-hour APCP values in the forecasts are
-       added to obtain the 3-hour values. In Rocoto, the tasks under this metatask are named
-       ``run_MET_PcpCombine_APCP{accum_intvl}h_fcst_mem{mem_indx}``, where ``{accum_intvl}`` and
-       ``{mem_indx}`` are the accumulation interval (in hours, e.g., ``01``, ``03``, ``06``, etc.) and
-       the ensemble forecast member index (or just ``000`` for a single deterministic forecast) for
-       which the task is being run. This metatask is included in the workflow only if ``'APCP'`` is
+   * - :bolditalic:`metatask_PcpCombine_fcst_<FG>_all_accums_all_mems` (``preprocessing.yaml``)
+     - Generate NetCDF files containing the forecast accumulations of a cumulative field group
+       (``<FG>`` = ``APCP``, ``ASNOW``) for the accumulations specified in ``VX_<FG>_ACCUMS_HRS``.
+       Accumulations longer than the one provided in the forecasts are obtained by adding the values
+       over several forecast accumulation intervals.  For example, if the forecasts contain 1-hour
+       accumulations and a 3-hour accumulation is specified in ``VX_APCP_ACCUMS_HRS``, then groups
+       of 3 successive 1-hour APCP values in the forecasts are added to obtain the 3-hour values.
+       In Rocoto, the tasks under these metatasks are named ``PcpCombine_fcst_<FG><HH>h_mem<NNN>``
+       (e.g. ``PcpCombine_fcst_APCP03h_mem001``).  The metatask for a field group is included in the
+       workflow only if that field group is included in ``VX_FIELD_GROUPS``.
+
+   * - :bolditalic:`metatask_PcpCombine_fcst_PM_all_mems` (``preprocessing.yaml``)
+     - Convert the raw forecast output of particulate matter into the appropriate bins for PM2.5 and
+       PM10 (``<FG>`` = ``PM25``, ``PM10``).  In Rocoto, the tasks under this metatask are named
+       ``PcpCombine_fcst_<FG>_mem<NNN>``.  The tasks for a field group are included in the workflow
+       only if that field group is included in ``VX_FIELD_GROUPS``.
+
+   * - :bolditalic:`metatask_GridStat_<FG>_all_accums_all_mems` (``verify_det.yaml``)
+     - Run grid-to-grid verification of each forecast of a cumulative field group (``<FG>`` =
+       ``APCP``, ``ASNOW``) for the accumulations specified in ``VX_<FG>_ACCUMS_HRS``.  In Rocoto,
+       the tasks under these metatasks are named ``GridStat_<FG><HH>h_vs_<OBTYPE>_mem<NNN>`` (e.g.
+       ``GridStat_APCP03h_vs_CCPA_mem001``).  The metatask for a field group is included in the
+       workflow only if that field group is included in ``VX_FIELD_GROUPS``.
+
+   * - :bolditalic:`metatask_GridStat_<FG>_all_mems` (``verify_det.yaml``)
+     - Run grid-to-grid verification of each forecast of :term:`composite reflectivity` (``<FG>`` =
+       ``REFC``) or :term:`echo top` (``<FG>`` = ``RETOP``).  In Rocoto, the tasks under these
+       metatasks are named ``GridStat_<FG>_vs_<OBTYPE>_mem<NNN>`` (e.g.
+       ``GridStat_REFC_vs_MRMS_mem001``). The metatask for a field group is included in the workflow
+       only if that field group is included in ``VX_FIELD_GROUPS``.
+
+   * - :bolditalic:`metatask_PointStat_<FG>_all_mems` (``verify_det.yaml``)
+     - Run grid-to-point verification of each forecast of surface fields (``<FG>`` = ``SFC``),
+       upper-air fields (``UPA``), aerosol optical depth (``AOD``), or particulate matter (``PM25``,
+       ``PM10``).  In Rocoto, the tasks under these metatasks are named
+       ``PointStat_<FG>_vs_<OBTYPE>_mem<NNN>`` (e.g. ``PointStat_SFC_vs_NDAS_mem001``).  The
+       metatask for a field group is included in the workflow only if that field group is included
+       in ``VX_FIELD_GROUPS``.
+
+   * - :bolditalic:`metatask_GenEnsProd_fcst_<FG>_all_accums`,
+       :bolditalic:`metatask_GenEnsProd_fcst_<FG>` (``verify_ens.yaml``)
+     - Run :term:`MET`'s ``GenEnsProd`` tool to compute ensemble products (e.g. the ensemble mean
+       and the probabilities) from the forecasts of all members.  The ``_all_accums`` metatasks are
+       for the cumulative field groups (``<FG>`` = ``APCP``, ``ASNOW``), with one task for each
+       accumulation specified in ``VX_<FG>_ACCUMS_HRS``, named ``GenEnsProd_fcst_<FG><HH>h`` in
+       Rocoto (e.g. ``GenEnsProd_fcst_APCP03h``).  The others are for ``<FG>`` = ``REFC``,
+       ``RETOP``, ``SFC``, ``UPA``, with one task each, named ``GenEnsProd_fcst_<FG>`` in Rocoto.
+       The metatask for a field group is included in the workflow only if that field group is
        included in ``VX_FIELD_GROUPS``.
 
-   * - :bolditalic:`metatask_PcpCombine_ASNOW_all_accums_all_mems` (``preprocessing.yaml``)
-     - Set of tasks that generate NetCDF files containing forecast ASNOW for the accumulation intervals
-       specified in ``VX_ASNOW_ACCUMS_HRS``.  Files for accumulation intervals larger than the one
-       provided in the forecasts are obtained by adding ASNOW values over multiple forecast accumulation
-       intervals. For example, if the forecasts contain 1-hour accumulations, but 6-hr accumulation is specified
-       in ``VX_ASNOW_ACCUMS_HRS``, then groups of 6 successive 1-hour ASNOW values in the forecasts are
-       added to obtain 6-hour values. In Rocoto, the tasks under this metatask are named
-       ``run_MET_PcpCombine_ASNOW{accum_intvl}h_fcst_mem{mem_indx}``, where ``{accum_intvl}`` and
-       ``{mem_indx}`` are the accumulation interval (in hours, e.g., ``06``, ``24``, etc.) and the ensemble
-       forecast member index (or just ``000`` for a single deterministic forecast) for which the task is
-       being run.  This metatask is included in the workflow only if ``'ASNOW'`` is included in
+   * - :bolditalic:`metatask_EnsembleStat_<FG>_all_accums`,
+       :bolditalic:`metatask_EnsembleStat_<FG>` (``verify_ens.yaml``)
+     - Run :term:`MET`'s ``EnsembleStat`` tool to verify the ensemble as a whole.  The
+       ``_all_accums`` metatasks are for the cumulative field groups (``<FG>`` = ``APCP``,
+       ``ASNOW``), with one task for each accumulation specified in ``VX_<FG>_ACCUMS_HRS``, named
+       ``EnsembleStat_<FG><HH>h_vs_<OBTYPE>`` in Rocoto (e.g. ``EnsembleStat_APCP03h_vs_CCPA``).
+       The others are for ``<FG>`` = ``REFC``, ``RETOP``, ``SFC``, ``UPA``, with one task each,
+       named ``EnsembleStat_<FG>_vs_<OBTYPE>`` in Rocoto (e.g. ``EnsembleStat_SFC_vs_NDAS``).  The
+       metatask for a field group is included in the workflow only if that field group is included
+       in ``VX_FIELD_GROUPS``.
+
+   * - :bolditalic:`metatask_GridStat_<FG>_all_accums_ensmean`,
+       :bolditalic:`metatask_PointStat_<FG>_ensmean` (``verify_ens.yaml``)
+     - Run grid-to-grid verification of the ensemble mean of a cumulative field group (``<FG>`` =
+       ``APCP``, ``ASNOW``) for each accumulation specified in ``VX_<FG>_ACCUMS_HRS``, or
+       grid-to-point verification of the ensemble mean of surface (``<FG>`` = ``SFC``) or upper-air
+       (``UPA``) fields.  In Rocoto, the tasks under these metatasks are named
+       ``GridStat_<FG><HH>h_vs_<OBTYPE>_ensmean`` (e.g. ``GridStat_APCP03h_vs_CCPA_ensmean``) and
+       ``PointStat_<FG>_vs_<OBTYPE>_ensmean`` (e.g. ``PointStat_SFC_vs_NDAS_ensmean``).  (There is
+       no verification of the ensemble mean of ``REFC`` and ``RETOP``.)  The metatask for a field
+       group is included in the workflow only if that field group is included in
        ``VX_FIELD_GROUPS``.
 
-   * - :bolditalic:`metatask_GridStat_APCP_all_accums_all_mems` (``verify_det.yaml``)
-     - Set of tasks that run grid-to-grid verification of accumulated precipitation (represented by the
-       verification field group ``APCP``) for the intervals specified in ``VX_APCP_ACCUMS_HRS``.  In Rocoto,
-       the tasks under this metatask are named ``run_MET_GridStat_vx_APCP{accum_intvl}h_mem{mem_indx}``,
-       where ``{accum_intvl}`` and ``{mem_indx}`` are the accumulation interval in hours (e.g., ``01``,
-       ``03``, ``06``, etc.) and the ensemble forecast member index (or just ``000`` for a single deterministic
-       forecast) for which the task is being run.  This metatask is included in the workflow only if ``'APCP'``
-       is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GridStat_ASNOW_all_accums_all_mems` (``verify_det.yaml``)
-     - Set of tasks that run grid-to-grid verification of accumulated snowfall (represented by the verification
-       field group ``ASNOW``) for the intervals specified in ``VX_ASNOW_ACCUMS_HRS``.  In Rocoto, the tasks under
-       this metatask are named ``run_MET_GridStat_vx_ASNOW{accum_intvl}h_mem{mem_indx}``, where ``{accum_intvl}``
-       and ``{mem_indx}`` are the accumulation interval in hours (e.g., ``06``, ``24``, etc.) and the ensemble
-       forecast member index (or just ``000`` for a single deterministic forecast) for which the task is being
-       run.  This metatask is included in the workflow only if ``'ASNOW'`` is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GridStat_REFC_RETOP_all_mems` (``verify_det.yaml``)
-     - Set of tasks that run grid-to-grid verification of :term:`composite reflectivity` (represented by
-       the verification field group ``REFC``) and :term:`echo top` (represented by the verification field
-       group ``RETOP``). In Rocoto, the tasks under this metatask are named ``run_MET_GridStat_vx_{field_group}_mem{mem_indx}``,
-       where ``field_group`` and ``{mem_indx}`` are the field group (in this case either ``REFC`` or ``RETOP``)
-       and the ensemble forecast member index (or just ``000`` for a single deterministic forecast) for which
-       the task is being run.  The tasks for ``REFC`` are included in the workflow only if ``'REFC'`` is
-       included in ``VX_FIELD_GROUPS``, and the ones for ``RETOP`` are included only if ``'RETOP'`` is included
+   * - :bolditalic:`metatask_GridStat_<FG>_all_accums_ensprob`,
+       :bolditalic:`metatask_GridStat_<FG>_ensprob`,
+       :bolditalic:`metatask_PointStat_<FG>_ensprob` (``verify_ens.yaml``)
+     - Run probabilistic verification of the ensemble: grid-to-grid for a cumulative field group
+       (``<FG>`` = ``APCP``, ``ASNOW``, for each accumulation specified in ``VX_<FG>_ACCUMS_HRS``)
+       and for ``<FG>`` = ``REFC``, ``RETOP``, and grid-to-point for ``<FG>`` = ``SFC``, ``UPA``.
+       In Rocoto, the tasks under these metatasks are named
+       ``GridStat_<FG><HH>h_vs_<OBTYPE>_ensprob`` (e.g. ``GridStat_APCP03h_vs_CCPA_ensprob``),
+       ``GridStat_<FG>_vs_<OBTYPE>_ensprob`` (e.g. ``GridStat_REFC_vs_MRMS_ensprob``), and
+       ``PointStat_<FG>_vs_<OBTYPE>_ensprob`` (e.g. ``PointStat_SFC_vs_NDAS_ensprob``).  The
+       metatask for a field group is included in the workflow only if that field group is included
        in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_PointStat_SFC_UPA_all_mems` (``verify_det.yaml``)
-     - Set of tasks that run grid-to-point verification of surface fields (represented by the verification field
-       group ``SFC``) and upper-air fields (represented by the verification field group ``UPA``). In Rocoto,
-       the tasks under this metatask are named ``run_MET_PointStat_vx_{field_group}_mem{mem_indx}``, where
-       ``field_group`` and ``{mem_indx}`` are the field group (in this case either ``SFC`` or ``UPA``) and the
-       ensemble forecast member index (or just ``000`` for a single deterministic forecast) for which the task
-       is being run.  The tasks for the surface fields are included in the workflow only if ``'SFC'`` is included
-       in ``VX_FIELD_GROUPS``, and the ones for the upper-air fields are included only if ``'UPA'`` is included
-       in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GenEnsProd_EnsembleStat_APCP_all_accums` (``verify_ens.yaml``)
-     - Set of tasks that run :term:`MET`'s ``GenEnsProd`` and ``EnsembleStat`` tools on APCP for the intervals
-       specified in ``VX_APCP_ACCUMS_HRS``.  In Rocoto, the tasks under this metatask that run ``GenEnsProd``
-       are named ``run_MET_GenEnsProd_vx_APCP{accum_intvl}h``, and the ones that run ``EnsembleStat`` are
-       named ``run_MET_EnsembleStat_vx_APCP{accum_intvl}h``, where ``{accum_intvl}`` is the accumulation
-       interval in hours (e.g., ``01``, ``03``, ``06``, etc.) for which the tasks are being run. This metatask
-       is included in the workflow only if ``DO_ENSEMBLE`` is set to ``True`` in ``config.yaml`` and ``'APCP'``
-       is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums` (``verify_ens.yaml``)
-     - Set of tasks that run :term:`MET`'s ``GenEnsProd`` and ``EnsembleStat`` tools on ASNOW for the intervals
-       specified in ``VX_ASNOW_ACCUMS_HRS``. In Rocoto, the tasks under this metatask that run ``GenEnsProd``
-       are named ``run_MET_GenEnsProd_vx_ASNOW{accum_intvl}h`` and the ones that run ``EnsembleStat`` are
-       named ``run_MET_EnsembleStat_vx_ASNOW{accum_intvl}h``, where ``{accum_intvl}`` is the accumulation
-       interval in hours (e.g., ``06``, ``24``, etc.) for which the tasks are being run. This metatask will be
-       included in the workflow only if ``DO_ENSEMBLE`` is set to ``True`` in ``config.yaml`` and ``'ASNOW'``
-       is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GenEnsProd_EnsembleStat_REFC_RETOP` (``verify_ens.yaml``)
-     - Set of tasks that run :term:`MET`'s ``GenEnsProd`` and ``EnsembleStat`` tools on REFC (:term:`composite
-       reflectivity`) and RETOP (:term:`echo top`). In Rocoto, the tasks under this metatask that run
-       ``GenEnsProd`` are named ``run_MET_GenEnsProd_vx_{field_group}``, and the ones that run ``EnsembleStat``
-       are named ``run_MET_EnsembleStat_vx_{field_group}``, where ``{field_group}`` is the field group (in
-       this case either ``REFC`` or ``RETOP``) for which the tasks are being run.  The tasks for ``REFC`` are
-       included in the workflow only if ``DO_ENSEMBLE`` is set to ``True`` in ``config.yaml`` and ``'REFC'``
-       is included in ``VX_FIELD_GROUPS``, and the ones for ``RETOP`` are included only if ``DO_ENSEMBLE`` is
-       set to ``True`` in ``config.yaml`` and ``'RETOP'`` is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GenEnsProd_EnsembleStat_SFC_UPA` (``verify_ens.yaml``)
-     - Set of tasks that run :term:`MET`'s ``GenEnsProd`` and ``EnsembleStat`` tools on surface fields (represented
-       by the verification field group ``SFC``) and upper-air fields (represented by the verification field group
-       ``UPA``). In Rocoto, the tasks under this metatask that run ``GenEnsProd`` are named ``run_MET_GenEnsProd_vx_{field_group}``,
-       and the ones that run ``EnsembleStat`` are named ``run_MET_EnsembleStat_vx_{field_group}``, where ``{field_group}``
-       is the field group (in this case either ``SFC`` or ``UPA``) for which the tasks are being run.  The tasks for
-       ``SFC`` are included in the workflow only if ``DO_ENSEMBLE`` is set to ``True`` in ``config.yaml`` and ``'SFC'``
-       is included in ``VX_FIELD_GROUPS``, and the ones for ``UPA`` are included only if ``DO_ENSEMBLE`` is set to
-       ``True`` in ``config.yaml`` and ``'UPA'`` is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GridStat_APCP_all_accums_ensmeanprob` (``verify_ens.yaml``)
-     - Set of tasks that run grid-to-grid verification of the ensemble mean of APCP and grid-to-grid probabilistic
-       verification of the ensemble of APCP forecasts as a whole. In Rocoto, the tasks under this metatask for
-       ensemble mean verification are named ``run_MET_GridStat_vx_APCP{accum_intvl}h_ensmean``, and the ones for
-       ensemble probabilistic verification are named ``run_MET_GridStat_vx_APCP{accum_intvl}h_ensprob``, where
-       ``{accum_intvl}`` is the accumulation interval in hours (e.g., ``01``, ``03``, ``06``, etc.) for which the
-       tasks are being run.  This metatask is included in the workflow only if ``DO_ENSEMBLE`` is set to ``True``
-       in ``config.yaml`` and ``'APCP'`` is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GridStat_ASNOW_all_accums_ensmeanprob` (``verify_ens.yaml``)
-     - Set of tasks that run grid-to-grid verification of the ensemble mean of ASNOW and grid-to-grid probabilistic
-       verification of the ensemble of ASNOW forecasts as a whole. In Rocoto, the tasks under this metatask for
-       ensemble mean verification are named ``run_MET_GridStat_vx_ASNOW{accum_intvl}h_ensmean``, and the ones for
-       ensemble probabilistic verification are named ``run_MET_GridStat_vx_ASNOW{accum_intvl}h_ensprob``, where
-       ``{accum_intvl}`` is the accumulation interval in hours (e.g., ``01``, ``03``, ``06``, etc.) for which the
-       tasks are being run.  These tasks will be included in the workflow only if ``DO_ENSEMBLE`` is set to ``True``
-       in ``config.yaml`` and ``'ASNOW'`` is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_GridStat_REFC_RETOP_ensprob` (``verify_ens.yaml``)
-     - Set of tasks that run grid-to-grid probabilistic verification of the ensemble of :term:`composite reflectivity`
-       (represented by the verification field group ``REFC``) and :term:`echo top` (represented by the field group
-       ``RETOP``).  (Note that there is no grid-to-grid verification of the ensemble mean of these quantities.)
-       In Rocoto, the tasks under this metatask are named ``run_MET_GridStat_vx_{field_group}_ensprob``, where
-       ``{field_group}`` is the field group (in this case either ``REFC`` or ``RETOP``) for which the task is
-       being run.  The task for ``REFC`` is included in the workflow only if ``DO_ENSEMBLE`` is set to ``True``
-       in ``config.yaml`` and ``'REFC'`` is included in ``VX_FIELD_GROUPS``, and the one for ``RETOP`` is included 
-       only if ``DO_ENSEMBLE`` is set to ``True`` in ``config.yaml`` and ``'RETOP'`` is included in ``VX_FIELD_GROUPS``.
-
-   * - :bolditalic:`metatask_PointStat_SFC_UPA_ensmeanprob` (``verify_ens.yaml``)
-     - Set of tasks that run grid-to-grid verification of the ensemble mean of surface fields (represented by the
-       verification field group ``SFC``) and upper-air fields (represented by the verification field group ``UPA``)
-       as well as grid-to-grid probabilistic verification of the ensemble of the surface and upper-air field
-       forecasts as a whole. In Rocoto, the tasks under this metatask for ensemble mean verification are named
-       ``run_MET_PointStat_vx_{field_group}_ensmean``, and the ones for ensemble probabilistic verification are
-       named ``run_MET_PointStat_vx_{field_group}_ensprob``, where ``{field_group}`` is the field group (in this
-       case either ``SFC`` or ``UPA``) on which the task is being run.  The tasks for ``SFC`` are included in the
-       workflow only if ``DO_ENSEMBLE`` is set to ``True`` in ``config.yaml`` and ``'SFC'`` is included in
-       ``VX_FIELD_GROUPS``, and the ones for ``UPA`` are included only if ``DO_ENSEMBLE`` is set to ``True`` in
-       ``config.yaml`` and ``'UPA'`` is included in ``VX_FIELD_GROUPS``.
 
 
 .. _Run:

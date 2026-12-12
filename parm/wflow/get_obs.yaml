@@ -1,3 +1,7 @@
+# The tasks and metatasks in this file are named as described in the
+# section "Names of the VX Tasks and Metatasks" of the User's Guide
+# (doc/UsersGuide/SetupRunningTesting/RunVX.rst).
+
 default_task_get_obs: &default_task_get_obs
   account: '&ACCOUNT;'
   attrs:
