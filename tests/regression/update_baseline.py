@@ -80,12 +80,15 @@ def main():
 
     setup_logging(regression_dir, "update_baseline.log", verbose=args.dry_run)
 
-    lock = acquire_lock(regression_dir)
-    if not lock:
+    # kept open (and so locked) until this script exits
+    lock_file = acquire_lock(regression_dir)
+    if lock_file is None:
         logging.info("Another instance holds the lock; exiting")
         return EXIT_NOT_CURRENT
 
     try:
+        if not (args.list_old or args.promote):
+            check_disk_space(regression_dir)
         return run(args, regression_dir)
     except Exception:
         logging.exception("Unexpected error")
@@ -102,8 +105,6 @@ def run(args, regression_dir: Path) -> int:
         return EXIT_CURRENT
     if args.promote:
         return manual_promote(Path(args.promote), regression_dir, state)
-
-    check_disk_space(regression_dir, args.min_free_gb)
 
     develop_sha = get_remote_head(args.clone_https)
     baseline_sha = get_baseline_commit(regression_dir)
@@ -167,10 +168,6 @@ def read_args() -> argparse.Namespace:
     parser.add_argument("--timeout_hours", type=float, default=24.0,
                         help="Give up on a run that has not finished this many hours after it was"
                              " launched (default: 24)")
-    parser.add_argument("--min_free_gb", type=float, default=DEFAULT_MIN_FREE_GB,
-                        help="Warn (on every call) when the disk quota of the regression directory"
-                             " has less than this many GB free, as reported by saccount_params"
-                             f" (default: {DEFAULT_MIN_FREE_GB:g}; 0 turns the check off)")
     parser.add_argument("--list_old", action="store_true",
                         help="List baseline directories that nothing refers to any more and can be"
                              " removed; nothing is removed")
@@ -505,12 +502,10 @@ def stop_run(output_dir: Path) -> str:
             " submitted were not cancelled: check squeue.")
 
 
-def check_disk_space(regression_dir: Path, min_free_gb: float):
+def check_disk_space(regression_dir: Path, min_free_gb: float = DEFAULT_MIN_FREE_GB):
     """Warn, on every call so it is mailed until dealt with, when the project quota holding the
     regression directory is nearly used up (less than min_free_gb, or over 90% of its file count).
     Uses saccount_params, so it is skipped quietly on machines without it."""
-    if min_free_gb <= 0:
-        return
     if not shutil.which("saccount_params"):
         logging.info("saccount_params not found; not checking disk space")
         return

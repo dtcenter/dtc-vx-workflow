@@ -71,11 +71,12 @@ from update_baseline import NOTICE
 from regression_common import WORKFLOW_REPO, DEFAULT_REGRESSION_DIR, BASELINE_BRANCH
 
 GITHUB_API = "https://api.github.com"
-DEFAULT_LABEL = "run_RT"
+# label that requests a test of a PR
+RUN_LABEL = "run_RT"
 # labels that show a PR's place in the queue; unlike comments, labels don't send email
-DEFAULT_PENDING_LABEL = "RT pending"
-DEFAULT_RUNNING_LABEL = "RT running"
-DEFAULT_ERROR_LABEL = "RT error"
+PENDING_LABEL = "RT pending"
+RUNNING_LABEL = "RT running"
+ERROR_LABEL = "RT error"
 # test states in which a request counts as running (see test_state)
 RUNNING_STATES = ("LAUNCHED", "DIFF_PENDING", "DIFFING", "REPORTING")
 # final statuses (in result.json) of requests whose tests ran or were meant to, and which of
@@ -92,8 +93,6 @@ LAUNCH_LOG = "launch.log"
 RUN_RESULT_FILE = "run_result.json"
 DIFF_JOB_FILE = "diff_job.json"
 DIFF_EXIT_FILE = "diff_exit"
-# most tests to list in a PR comment
-MAX_TESTS_LISTED = 100
 # run statuses whose output is compared to the baseline
 DIFFED_STATUSES = ("PASSED", "FAILED")
 # warn this many days before the GitHub token expires
@@ -108,8 +107,9 @@ def main():
         return 1
 
     ub.setup_logging(regression_dir, "auto_rt.log", verbose=args.dry_run)
-    lock = ub.acquire_lock(regression_dir)
-    if not lock:
+    # kept open (and so locked) until this script exits
+    lock_file = ub.acquire_lock(regression_dir)
+    if lock_file is None:
         logging.info("Another instance holds the lock; exiting")
         return 0
 
@@ -133,8 +133,8 @@ def main():
 
 def run(args, github, regression_dir: Path):
     pr_root = regression_dir / PR_ROOT
-    # Every call, whatever else is going on (the baseline step below doesn't repeat it)
-    ub.check_disk_space(regression_dir, args.min_free_gb)
+    # Every call, whatever else is going on
+    ub.check_disk_space(regression_dir)
 
     # 1. Queue newly labeled PRs first, whatever else is going on, so the label is acknowledged.
     # A GitHub token problem puts PR testing on hold, but the rest carries on.
@@ -142,8 +142,7 @@ def run(args, github, regression_dir: Path):
 
     advance(args, github, regression_dir, pr_root, github_ok)
 
-    if not args.keep_superseded:
-        remove_superseded(args, pr_root)
+    remove_superseded(args, pr_root)
 
     # 5. Show each PR's place in the queue with labels, now that everything has moved along
     if github_ok:
@@ -162,8 +161,7 @@ def advance(args, github, regression_dir: Path, pr_root: Path, github_ok: bool):
     # matched the baseline, the baseline output is still valid and isn't rebuilt.
     if reuse_baseline(args, regression_dir, pr_root) and args.dry_run:
         return
-    # (the disk space was checked at the start of the call)
-    baseline_args = argparse.Namespace(**{**vars(args), "min_free_gb": 0}, promote=None, retry=False,
+    baseline_args = argparse.Namespace(**vars(args), promote=None, retry=False,
                                        conda_loc=None, clone_https=True, list_old=False)
     if ub.run(baseline_args, regression_dir) != ub.EXIT_CURRENT:
         logging.info("Baseline is not current; not launching PR tests")
@@ -205,7 +203,7 @@ def poll_github(args, github, pr_root: Path) -> bool:
     """Queue the PRs labeled for testing. Return False if there is a problem with the GitHub
     token, which is reported (and so mailed by cron) on every call until it is fixed."""
     try:
-        numbers = labeled_prs(github, args.label)
+        numbers = labeled_prs(github, RUN_LABEL)
         warn_if_token_expiring(github)
         for number in numbers:
             try:
@@ -250,28 +248,13 @@ def warn_if_token_expiring(github):
 def read_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Keep the regression baseline current and run the regression tests for pull"
-                    f" requests labeled {DEFAULT_LABEL}, one run at a time.")
+                    f" requests labeled {RUN_LABEL}, one run at a time.")
     parser.add_argument("--account", help="Account to run jobs (required unless --dry_run)")
     parser.add_argument("--machine", help="Machine to run jobs (required unless --dry_run)")
     parser.add_argument("--regression_dir", default=DEFAULT_REGRESSION_DIR,
                         help=f"Directory to run regression tests (default: {DEFAULT_REGRESSION_DIR})")
     parser.add_argument("-p", "--procs", type=int, default=1,
                         help="Passed to run_regression.py --procs (default: 1)")
-    parser.add_argument("--label", default=DEFAULT_LABEL,
-                        help=f"Label that requests a test of a PR (default: {DEFAULT_LABEL})")
-    parser.add_argument("--pending_label", default=DEFAULT_PENDING_LABEL,
-                        help=f"Label on a PR with a queued test (default: {DEFAULT_PENDING_LABEL})")
-    parser.add_argument("--running_label", default=DEFAULT_RUNNING_LABEL,
-                        help=f"Label on a PR whose test is in progress (default: {DEFAULT_RUNNING_LABEL})")
-    parser.add_argument("--error_label", default=DEFAULT_ERROR_LABEL,
-                        help=f"Label on a PR whose latest test failed (default: {DEFAULT_ERROR_LABEL})")
-    parser.add_argument("--keep_superseded", action="store_true",
-                        help="Don't remove a PR's earlier test requests once a newer commit of the"
-                             " PR has been tested")
-    parser.add_argument("--min_free_gb", type=float, default=ub.DEFAULT_MIN_FREE_GB,
-                        help="Warn (on every call) when the disk quota of the regression directory"
-                             " has less than this many GB free, as reported by saccount_params"
-                             f" (default: {ub.DEFAULT_MIN_FREE_GB:g}; 0 turns the check off)")
     parser.add_argument("--token_file", default=DEFAULT_TOKEN_FILE,
                         help="File holding the GitHub token, readable only by you; used when the"
                              f" GITHUB_TOKEN environment variable is not set (default: {DEFAULT_TOKEN_FILE})")
@@ -407,9 +390,9 @@ def enqueue(args, github, pr_root: Path, number: int):
 
     # Remove the label before queueing, and queue only if that worked: a label that stays on
     # would queue the PR again on every call
-    label = urllib.parse.quote(args.label, safe="")
+    label = urllib.parse.quote(RUN_LABEL, safe="")
     github.change("DELETE", f"/repos/{WORKFLOW_REPO}/issues/{number}/labels/{label}",
-                  what=f"remove the {args.label} label from PR #{number}")
+                  what=f"remove the {RUN_LABEL} label from PR #{number}")
 
     # Labeling a commit that is already waiting to be tested doesn't queue it again
     pr_dir = pr_root / f"pr_{number}"
@@ -644,9 +627,7 @@ def report(args, github, test_dir: Path):
                       f" baseline commit {baseline_commit}, so differences may come from {BASELINE_BRANCH}."]
     if differ:
         lines += ["", "| Test | Diff result |", "|---|---|"]
-        lines += [f"| {t} | {st} |" for t, st in sorted(differ.items())[:MAX_TESTS_LISTED]]
-        if len(differ) > MAX_TESTS_LISTED:
-            lines.append(f"| ... and {len(differ) - MAX_TESTS_LISTED} more | |")
+        lines += [f"| {t} | {st} |" for t, st in sorted(differ.items())]
     lines += ["", f"Output on {args.machine}: `{output_dir(test_dir) or test_dir}`"]
     if diff.get("log"):
         lines.append(f"Diff log: `{diff['log']}`")
@@ -744,9 +725,9 @@ def sync_labels(args, github, pr_root: Path):
         try:
             state = test_state(test_dir)
             if state == "QUEUED":
-                labels.add(args.pending_label)
+                labels.add(PENDING_LABEL)
             elif state in RUNNING_STATES:
-                labels.add(args.running_label)
+                labels.add(RUNNING_LABEL)
             else:
                 status = read_result(test_dir)
                 if status in OUTCOMES:
@@ -759,11 +740,11 @@ def sync_labels(args, github, pr_root: Path):
         wanted.pop(number)
     for number, labels in wanted.items():
         if not labels and outcome.get(number) in ERROR_OUTCOMES:
-            labels.add(args.error_label)
+            labels.add(ERROR_LABEL)
     try:
         # PRs closed while queued or running have their labels removed too
         have = {label: set(labeled_prs(github, label, state="all"))
-                for label in (args.pending_label, args.running_label, args.error_label)}
+                for label in (PENDING_LABEL, RUNNING_LABEL, ERROR_LABEL)}
         for label, numbers in have.items():
             for number in sorted((set(wanted) | numbers) - unknown):
                 if label in wanted.get(number, set()) and number not in numbers:
@@ -776,8 +757,8 @@ def sync_labels(args, github, pr_root: Path):
                                   what=f"remove the {label} label from PR #{number}")
                     logging.info(f"Removed the {label} label from PR #{number}")
     except Exception as e:
-        logging.log(NOTICE, f"ERROR: Could not update the {args.pending_label}, {args.running_label}"
-                            f" and {args.error_label} labels: {e}\nThey will be set again on the next call.")
+        logging.log(NOTICE, f"ERROR: Could not update the {PENDING_LABEL}, {RUNNING_LABEL}"
+                            f" and {ERROR_LABEL} labels: {e}\nThey will be set again on the next call.")
 
 
 def remove_superseded(args, pr_root: Path):
@@ -915,7 +896,7 @@ def launch_next_test(args, github, pr_root: Path):
                       " labeled and before the tests started")
             finish(args, test_dir, "SKIPPED", detail)
             github.comment(number, f"Regression tests of {head[:7]} were not run: {detail}."
-                                   f" Re-apply the `{args.label}` label to test the new commits.")
+                                   f" Re-apply the `{RUN_LABEL}` label to test the new commits.")
             continue
         if pr["base"]["ref"] != BASELINE_BRANCH:
             detail = (f"the PR is into {pr['base']['ref']}, but the baseline is the top of"
@@ -932,7 +913,7 @@ def launch_next_test(args, github, pr_root: Path):
             detail = f"{head[:7]} has merge conflicts with {BASELINE_BRANCH}"
             finish(args, test_dir, "LAUNCH_FAILED", detail)
             github.comment(number, f"Regression tests of {head[:7]} were not run: {detail}."
-                                   f" Resolve them and re-apply the `{args.label}` label.")
+                                   f" Resolve them and re-apply the `{RUN_LABEL}` label.")
             continue
 
         if launch(args, github, test_dir, info):
@@ -991,8 +972,9 @@ def finish(args, test_dir: Path, status: str, detail: str):
 
 # --- the queue on disk ---
 
-# requests that couldn't be read, reported once per call
-_unreadable = set()
+# Damaged requests already reported by this run of the script. all_tests() is called several
+# times per run; without this, cron would mail the same error several times an hour.
+_reported_unreadable = set()
 
 
 def all_tests(pr_root: Path) -> list:
@@ -1005,8 +987,8 @@ def all_tests(pr_root: Path) -> list:
             info = read_info(test_dir)
             tests.append(((info["queued"], info["pr"], test_dir.name), test_dir))
         except Exception as e:
-            if test_dir not in _unreadable:
-                _unreadable.add(test_dir)
+            if test_dir not in _reported_unreadable:
+                _reported_unreadable.add(test_dir)
                 logging.log(NOTICE, f"ERROR: Can't read the test request in {test_dir}, so it is"
                                     f" ignored: {e!r}. Fix or remove it.")
     return [test_dir for _, test_dir in sorted(tests)]

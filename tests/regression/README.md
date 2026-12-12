@@ -110,7 +110,7 @@ Only events (a run launched, a new baseline, a failure) are printed, so when run
 
 #### Disk space
 
-On machines with `saccount_params` (e.g. Ursa), every call checks the disk quota of the project directory holding the regression directory, and warns (and so cron mails) on every call while less than `--min_free_gb` is free (default 500 GB, about enough for a few more test runs), or more than 90% of the file quota is used. `--min_free_gb 0` turns the check off. See **Removing old runs** below for what can go.
+On machines with `saccount_params` (e.g. Ursa), every call checks the disk quota of the project directory holding the regression directory, and warns (and so cron mails) on every call while less than 500 GB is free (about enough for a few more test runs; `DEFAULT_MIN_FREE_GB` in `update_baseline.py`), or more than 90% of the file quota is used. See **Removing old runs** below for what can go.
 
 #### Running from cron
 
@@ -281,7 +281,7 @@ Every comment on a PR emails everyone subscribed to it, which includes everyone 
 | `RT running` | a test of the PR is running, being diffed, or waiting for its results to be posted |
 | `RT error` | the PR's latest test failed: an experiment didn't complete, the output differs from the baseline, the diff couldn't be done, or the tests couldn't be started (e.g. merge conflicts) |
 
-The labels are worked out from the queue on disk on every call, so a label changed by hand, or a failed attempt to change one, is put right on the next call. `RT error` stays until the PR is labeled `run_RT` again; a skipped or cancelled request leaves it as it is. Create the three labels in the repository (**Issues > Labels > New label**) before the first run; otherwise GitHub creates them with a random color and no description. The names can be changed with `--pending_label`, `--running_label` and `--error_label`.
+The labels are worked out from the queue on disk on every call, so a label changed by hand, or a failed attempt to change one, is put right on the next call. `RT error` stays until the PR is labeled `run_RT` again; a skipped or cancelled request leaves it as it is. Create the three labels in the repository (**Issues > Labels > New label**) before the first run; otherwise GitHub creates them with a random color and no description.
 
 Comments are still posted when a request is skipped or can't be started (the PR's head changed after it was labeled, the PR has merge conflicts or is not into develop), since someone needs to act on those.
 
@@ -318,7 +318,7 @@ From cron, with the same considerations as for `update_baseline.py` above:
 
 ```
 MAILTO=<your email>
-50 * * * * bash -lc '/scratch3/BMC/dtc/dtc-vx-workflow_testing/autoRT/dtc-vx-workflow/tests/regression/auto_rt.py --account dtc --machine ursa --regression_dir /scratch3/BMC/dtc/dtc-vx-workflow_testing'
+50 * * * * bash -lc '/scratch3/BMC/dtc/dtc-vx-workflow_testing/autoRT/dtc-vx-workflow/tests/regression/auto_rt.py --account dtc --machine ursa --regression_dir /scratch3/BMC/dtc/dtc-vx-workflow_testing --procs 8'
 ```
 
 Add `--dry_run` to see what it would do without changing anything on GitHub or on disk; this needs no token.
@@ -346,7 +346,7 @@ This moves the request's diff files and **result.json** into a `previous_diff_<d
 
 Each test run, of a PR or of the baseline, takes a few GB (a clone, a conda installation and the output). Some are removed automatically, and the rest can be found with two listing options, which never delete anything:
 
-- **Superseded PR tests are removed automatically.** Once a test of a newer commit of a PR has finished and been reported, the PR's requests for older commits are removed (with a NOTICE, so cron mails it). Only finished requests are removed, and earlier tests of the newest tested commit itself (e.g. a rerun) are kept. `--keep_superseded` turns this off.
+- **Superseded PR tests are removed automatically.** Once a test of a newer commit of a PR has finished and been reported, the PR's requests for older commits are removed (with a NOTICE, so cron mails it). Only finished requests are removed, and earlier tests of the newest tested commit itself (e.g. a rerun) are kept.
 - **PR tests of closed or merged PRs:** `auto_rt.py --list_closed` lists them. Once a PR is merged, its last test is only needed if the merge could reuse it as the baseline, which happens at most on the next call after the merge.
 - **Old baselines:** `update_baseline.py --regression_dir ${regression_dir} --list_old` lists everything under **develop/** that isn't the baseline, a link on the way to it (a reused baseline is a link to an earlier one), or a run in progress: old baselines, failed runs moved aside by `--retry`, and the clone that baselines shared before each got its own.
 
