@@ -878,8 +878,8 @@ VX Parameters for Forecasts
      found is used, and the experiment generation log says which.
 
    * The name of a grid built into MET, e.g. the NCEP grid ``G212``, in which case the region is
-     the area of that grid (see the
-     `MET User's Guide <https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/appendixB.html#grids>`__
+     the area of that grid (see the MET source code file
+     `find_grid_by_name.h <https://github.com/dtcenter/MET/blob/develop/src/libcode/vx_grid/find_grid_by_name.h>`__
      for the grids built into MET).  For each name that is not ``FULL`` and has no mask file, the
      workflow runs MET's ``gen_vx_mask`` tool during experiment generation to check whether MET
      knows a grid of that name.
