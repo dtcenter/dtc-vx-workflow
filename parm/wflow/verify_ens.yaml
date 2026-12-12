@@ -26,6 +26,10 @@ default_task_verify_ens: &default_task_verify_ens
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
   queue: '&QUEUE_DEFAULT;'
 
+# ----------------------------------------------------------------------
+# APCP and ASNOW (cumulative field groups)
+# ----------------------------------------------------------------------
+
 # Template for the GenEnsProd tasks of the cumulative field groups (APCP and
 # ASNOW).  It is used in the metatasks metatask_GenEnsProd_fcst_<FG>_all_accums,
 # which loop over ACCUM_HH and also define the metatask variables FIELD_GROUP,
@@ -118,6 +122,79 @@ default_task_GridStat_cumul_ensprob: &default_task_GridStat_cumul_ensprob
   nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat_ensprob.NPROCS }}'
   walltime: "{{ gridstat_ensprob.execution.walltime }}"
 
+metatask_GenEnsProd_fcst_APCP_all_accums:
+  var: &vars_APCP
+    ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
+    # FIELD_GROUP, OBTYPE, and OBS_DIR each contain the same value repeated
+    # once for each accumulation in ACCUM_HH (i.e. each one in
+    # VX_APCP_ACCUMS_HRS that is not longer than the forecast), so that they
+    # have as many values as ACCUM_HH.
+    FIELD_GROUP: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}APCP {% endif %}{% endfor %}'
+    OBTYPE: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }} {% endif %}{% endfor %}'
+    OBS_DIR: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }}_OBS_DIR; {% endif %}{% endfor %}'
+  task_GenEnsProd_fcst_#FIELD_GROUP##ACCUM_HH#h:
+    <<: *default_task_GenEnsProd_cumul
+
+metatask_EnsembleStat_APCP_all_accums:
+  var: *vars_APCP
+  task_EnsembleStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#:
+    <<: *default_task_EnsembleStat_cumul
+
+metatask_GridStat_APCP_all_accums_ensmean:
+  var: *vars_APCP
+  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensmean:
+    <<: *default_task_GridStat_cumul_ensmean
+
+metatask_GridStat_APCP_all_accums_ensprob:
+  var: *vars_APCP
+  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensprob:
+    <<: *default_task_GridStat_cumul_ensprob
+
+metatask_GenEnsProd_fcst_ASNOW_all_accums:
+  var: &vars_ASNOW
+    ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
+    # FIELD_GROUP, OBTYPE, and OBS_DIR each contain the same value repeated
+    # once for each accumulation in ACCUM_HH (i.e. each one in
+    # VX_ASNOW_ACCUMS_HRS that is not longer than the forecast), so that they
+    # have as many values as ACCUM_HH.
+    FIELD_GROUP: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}ASNOW {% endif %}{% endfor %}'
+    OBTYPE: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }} {% endif %}{% endfor %}'
+    OBS_DIR: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }}_OBS_DIR; {% endif %}{% endfor %}'
+  task_GenEnsProd_fcst_#FIELD_GROUP##ACCUM_HH#h:
+    <<: *default_task_GenEnsProd_cumul
+
+metatask_EnsembleStat_ASNOW_all_accums:
+  var: *vars_ASNOW
+  task_EnsembleStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#:
+    <<: *default_task_EnsembleStat_cumul
+
+metatask_GridStat_ASNOW_all_accums_ensmean:
+  var: *vars_ASNOW
+  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensmean:
+    <<: *default_task_GridStat_cumul_ensmean
+
+metatask_GridStat_ASNOW_all_accums_ensprob:
+  var: *vars_ASNOW
+  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensprob:
+    <<: *default_task_GridStat_cumul_ensprob
+
+# ----------------------------------------------------------------------
+# REFC and RETOP
+# ----------------------------------------------------------------------
+
+# Template for the dependency that checks that the get_obs_#OBTYPE# tasks are
+# complete for all the obs days that the forecast cycles need for verifying
+# instantaneous fields, i.e. that the flag files of those tasks are all
+# present.  It is used in the REFC and RETOP templates below, whose metatasks
+# define the metatask variable OBTYPE.
+default_sh_get_obs_inst_all_days_complete: &default_sh_get_obs_inst_all_days_complete
+  attrs:
+    shell: /bin/bash
+  command: '&USHdir;/check_flag_file_presence.sh
+    "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+    "get_obs_#OBTYPE#_*_complete.txt"
+    {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
+
 # Template for the GenEnsProd tasks of REFC and RETOP, used in the
 # metatasks metatask_GenEnsProd_fcst_REFC and metatask_GenEnsProd_fcst_RETOP,
 # which define the metatask variables FIELD_GROUP, OBTYPE, and OBS_DIR, each
@@ -163,13 +240,7 @@ default_task_EnsembleStat_REFC_RETOP: &default_task_EnsembleStat_REFC_RETOP
   walltime: "{{ ensemblestat.execution.walltime }}"
   dependency:
     and:
-      sh_mrms_obs_available: &all_get_obs_mrms_complete
-        attrs:
-          shell: /bin/bash
-        command: '&USHdir;/check_flag_file_presence.sh
-          "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-          "get_obs_mrms_*_complete.txt"
-          {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
+      sh_get_obs_all_days_complete: *default_sh_get_obs_inst_all_days_complete
       taskdep_genensprod:
         attrs:
           task: GenEnsProd_fcst_#FIELD_GROUP#
@@ -198,11 +269,63 @@ default_task_GridStat_REFC_RETOP_ensprob: &default_task_GridStat_REFC_RETOP_ensp
   walltime: "{{ gridstat_ensprob.execution.walltime }}"
   dependency:
     and:
-      sh_all_get_obs_mrms_complete:
-        <<: *all_get_obs_mrms_complete
+      sh_get_obs_all_days_complete: *default_sh_get_obs_inst_all_days_complete
       taskdep_genensprod:
         attrs:
           task: GenEnsProd_fcst_#FIELD_GROUP#
+
+metatask_GenEnsProd_fcst_REFC:
+  var: &vars_REFC
+    FIELD_GROUP: 'REFC'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}_OBS_DIR;'
+  task_GenEnsProd_fcst_#FIELD_GROUP#:
+    <<: *default_task_GenEnsProd_REFC_RETOP
+
+metatask_EnsembleStat_REFC:
+  var: *vars_REFC
+  task_EnsembleStat_#FIELD_GROUP#_vs_#OBTYPE#:
+    <<: *default_task_EnsembleStat_REFC_RETOP
+
+metatask_GridStat_REFC_ensprob:
+  var: *vars_REFC
+  task_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_ensprob:
+    <<: *default_task_GridStat_REFC_RETOP_ensprob
+
+metatask_GenEnsProd_fcst_RETOP:
+  var: &vars_RETOP
+    FIELD_GROUP: 'RETOP'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}_OBS_DIR;'
+  task_GenEnsProd_fcst_#FIELD_GROUP#:
+    <<: *default_task_GenEnsProd_REFC_RETOP
+
+metatask_EnsembleStat_RETOP:
+  var: *vars_RETOP
+  task_EnsembleStat_#FIELD_GROUP#_vs_#OBTYPE#:
+    <<: *default_task_EnsembleStat_REFC_RETOP
+
+metatask_GridStat_RETOP_ensprob:
+  var: *vars_RETOP
+  task_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_ensprob:
+    <<: *default_task_GridStat_REFC_RETOP_ensprob
+
+# ----------------------------------------------------------------------
+# SFC and UPA
+# ----------------------------------------------------------------------
+
+# Template for the dependency that checks that the obs of type #OBTYPE# have
+# been converted to NetCDF (by the PB2NC tasks) for all the obs days that the
+# forecast cycles need, i.e. that the flag files of those tasks are all
+# present.  It is used in the SFC and UPA templates below, whose metatasks
+# define the metatask variable OBTYPE.
+default_sh_nc_obs_all_days_ready: &default_sh_nc_obs_all_days_ready
+  attrs:
+    shell: /bin/bash
+  command: '&USHdir;/check_flag_file_presence.sh
+    "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+    "#OBTYPE#_nc_obs_*_ready.txt"
+    {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
 
 # Template for the GenEnsProd tasks of SFC and UPA, used in the metatasks
 # metatask_GenEnsProd_fcst_SFC and metatask_GenEnsProd_fcst_UPA, which define
@@ -246,16 +369,7 @@ default_task_EnsembleStat_SFC_UPA: &default_task_EnsembleStat_SFC_UPA
   walltime: "{{ ensemblestat.execution.walltime }}"
   dependency:
     and:
-      # Check that the flag files that indicate that the obs have been
-      # converted to NetCDF (by the PB2NC tasks) are all present before
-      # launching the EnsembleStat task.
-      sh_pb2nc_sfc_upa_complete: &all_pb2nc_obs_sfc_upa_complete
-        attrs:
-          shell: /bin/bash
-        command: '&USHdir;/check_flag_file_presence.sh
-          "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-          "#OBTYPE#_nc_obs_*_ready.txt"
-          {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
+      sh_nc_obs_all_days_ready: *default_sh_nc_obs_all_days_ready
       taskdep_genensprod:
         attrs:
           task: GenEnsProd_fcst_#FIELD_GROUP#
@@ -283,8 +397,7 @@ default_task_PointStat_SFC_UPA_ensmean: &default_task_PointStat_SFC_UPA_ensmean
   walltime: "{{ pointstat_ensmean.execution.walltime }}"
   dependency:
     and:
-      sh_all_pb2nc_obs_sfc_upa_complete:
-        <<: *all_pb2nc_obs_sfc_upa_complete
+      sh_nc_obs_all_days_ready: *default_sh_nc_obs_all_days_ready
       taskdep_genensprod:
         attrs:
           task: GenEnsProd_fcst_#FIELD_GROUP#
@@ -303,68 +416,6 @@ default_task_PointStat_SFC_UPA_ensprob: &default_task_PointStat_SFC_UPA_ensprob
   nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat_ensprob.NPROCS }}'
   walltime: "{{ pointstat_ensprob.execution.walltime }}"
 
-metatask_GenEnsProd_fcst_APCP_all_accums:
-  var: &vars_APCP
-    ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-    # FIELD_GROUP, OBTYPE, and OBS_DIR each contain the same value repeated
-    # once for each accumulation in ACCUM_HH (i.e. each one in
-    # VX_APCP_ACCUMS_HRS that is not longer than the forecast), so that they
-    # have as many values as ACCUM_HH.
-    FIELD_GROUP: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}APCP {% endif %}{% endfor %}'
-    OBTYPE: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }} {% endif %}{% endfor %}'
-    OBS_DIR: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }}_OBS_DIR; {% endif %}{% endfor %}'
-  task_GenEnsProd_fcst_#FIELD_GROUP##ACCUM_HH#h:
-    <<: *default_task_GenEnsProd_cumul
-
-metatask_EnsembleStat_APCP_all_accums:
-  var: *vars_APCP
-  task_EnsembleStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#:
-    <<: *default_task_EnsembleStat_cumul
-
-metatask_GenEnsProd_fcst_ASNOW_all_accums:
-  var: &vars_ASNOW
-    ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-    # FIELD_GROUP, OBTYPE, and OBS_DIR each contain the same value repeated
-    # once for each accumulation in ACCUM_HH (i.e. each one in
-    # VX_ASNOW_ACCUMS_HRS that is not longer than the forecast), so that they
-    # have as many values as ACCUM_HH.
-    FIELD_GROUP: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}ASNOW {% endif %}{% endfor %}'
-    OBTYPE: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }} {% endif %}{% endfor %}'
-    OBS_DIR: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }}_OBS_DIR; {% endif %}{% endfor %}'
-  task_GenEnsProd_fcst_#FIELD_GROUP##ACCUM_HH#h:
-    <<: *default_task_GenEnsProd_cumul
-
-metatask_EnsembleStat_ASNOW_all_accums:
-  var: *vars_ASNOW
-  task_EnsembleStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#:
-    <<: *default_task_EnsembleStat_cumul
-
-metatask_GenEnsProd_fcst_REFC:
-  var: &vars_REFC
-    FIELD_GROUP: 'REFC'
-    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}'
-    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}_OBS_DIR;'
-  task_GenEnsProd_fcst_#FIELD_GROUP#:
-    <<: *default_task_GenEnsProd_REFC_RETOP
-
-metatask_EnsembleStat_REFC:
-  var: *vars_REFC
-  task_EnsembleStat_#FIELD_GROUP#_vs_#OBTYPE#:
-    <<: *default_task_EnsembleStat_REFC_RETOP
-
-metatask_GenEnsProd_fcst_RETOP:
-  var: &vars_RETOP
-    FIELD_GROUP: 'RETOP'
-    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}'
-    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}_OBS_DIR;'
-  task_GenEnsProd_fcst_#FIELD_GROUP#:
-    <<: *default_task_GenEnsProd_REFC_RETOP
-
-metatask_EnsembleStat_RETOP:
-  var: *vars_RETOP
-  task_EnsembleStat_#FIELD_GROUP#_vs_#OBTYPE#:
-    <<: *default_task_EnsembleStat_REFC_RETOP
-
 metatask_GenEnsProd_fcst_SFC:
   var: &vars_SFC
     FIELD_GROUP: 'SFC'
@@ -378,6 +429,16 @@ metatask_EnsembleStat_SFC:
   task_EnsembleStat_#FIELD_GROUP#_vs_#OBTYPE#:
     <<: *default_task_EnsembleStat_SFC_UPA
 
+metatask_PointStat_SFC_ensmean:
+  var: *vars_SFC
+  task_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_ensmean:
+    <<: *default_task_PointStat_SFC_UPA_ensmean
+
+metatask_PointStat_SFC_ensprob:
+  var: *vars_SFC
+  task_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_ensprob:
+    <<: *default_task_PointStat_SFC_UPA_ensprob
+
 metatask_GenEnsProd_fcst_UPA:
   var: &vars_UPA
     FIELD_GROUP: 'UPA'
@@ -390,46 +451,6 @@ metatask_EnsembleStat_UPA:
   var: *vars_UPA
   task_EnsembleStat_#FIELD_GROUP#_vs_#OBTYPE#:
     <<: *default_task_EnsembleStat_SFC_UPA
-
-metatask_GridStat_APCP_all_accums_ensmean:
-  var: *vars_APCP
-  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensmean:
-    <<: *default_task_GridStat_cumul_ensmean
-
-metatask_GridStat_APCP_all_accums_ensprob:
-  var: *vars_APCP
-  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensprob:
-    <<: *default_task_GridStat_cumul_ensprob
-
-metatask_GridStat_ASNOW_all_accums_ensmean:
-  var: *vars_ASNOW
-  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensmean:
-    <<: *default_task_GridStat_cumul_ensmean
-
-metatask_GridStat_ASNOW_all_accums_ensprob:
-  var: *vars_ASNOW
-  task_GridStat_#FIELD_GROUP##ACCUM_HH#h_vs_#OBTYPE#_ensprob:
-    <<: *default_task_GridStat_cumul_ensprob
-
-metatask_GridStat_REFC_ensprob:
-  var: *vars_REFC
-  task_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_ensprob:
-    <<: *default_task_GridStat_REFC_RETOP_ensprob
-
-metatask_GridStat_RETOP_ensprob:
-  var: *vars_RETOP
-  task_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_ensprob:
-    <<: *default_task_GridStat_REFC_RETOP_ensprob
-
-metatask_PointStat_SFC_ensmean:
-  var: *vars_SFC
-  task_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_ensmean:
-    <<: *default_task_PointStat_SFC_UPA_ensmean
-
-metatask_PointStat_SFC_ensprob:
-  var: *vars_SFC
-  task_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_ensprob:
-    <<: *default_task_PointStat_SFC_UPA_ensprob
 
 metatask_PointStat_UPA_ensmean:
   var: *vars_UPA

@@ -150,21 +150,22 @@ task_Point2Grid_obs_GOESAOD:
         value: '&GOESAOD_OBS_DIR;'
       datadep_adp:
         value: '&GOESADP_OBS_DIR;'
-      # Check that the flag files that indicate that the get_obs_CCPA tasks
-      # are complete are all present before launching any PcpCombine task.
-      sh_goesaod_obs_available:
+      # Check that the flag files that indicate that the get_obs_GOESAOD and
+      # get_obs_GOESADP tasks are complete are all present before launching
+      # the Point2Grid task.
+      sh_get_obs_GOESAOD_all_days_complete:
         attrs:
           shell: /bin/bash
         command: '&USHdir;/check_flag_file_presence.sh
           "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-          "get_obs_goesaod_*_complete.txt"
+          "get_obs_GOESAOD_*_complete.txt"
           {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
-      sh_goesadp_obs_available:
+      sh_get_obs_GOESADP_all_days_complete:
         attrs:
           shell: /bin/bash
         command: '&USHdir;/check_flag_file_presence.sh
           "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-          "get_obs_goesadp_*_complete.txt"
+          "get_obs_GOESADP_*_complete.txt"
           {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
 
 metatask_PcpCombine_obs_CCPA_all_accums:
@@ -192,12 +193,12 @@ metatask_PcpCombine_obs_CCPA_all_accums:
           value: "&CCPA_OBS_DIR;"
         # Check that the flag files that indicate that the get_obs_CCPA tasks
         # are complete are all present before launching any PcpCombine task.
-        sh_ccpa_obs_available:
+        sh_get_obs_CCPA_all_days_complete:
           attrs:
             shell: /bin/bash
           command: '&USHdir;/check_flag_file_presence.sh
             "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-            "get_obs_ccpa_*_complete.txt"
+            "get_obs_CCPA_*_complete.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL|join(" ") }}'
 
 metatask_PcpCombine_obs_NOHRSC_all_accums:
@@ -225,12 +226,12 @@ metatask_PcpCombine_obs_NOHRSC_all_accums:
           value: "&NOHRSC_OBS_DIR;"
         # Check that the flag files that indicate that the get_obs_NOHRSC tasks
         # are complete are all present before launching any PcpCombine task.
-        sh_nohrsc_obs_available:
+        sh_get_obs_NOHRSC_all_days_complete:
           attrs:
             shell: /bin/bash
           command: '&USHdir;/check_flag_file_presence.sh
             "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-            "get_obs_nohrsc_*_complete.txt"
+            "get_obs_NOHRSC_*_complete.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL|join(" ") }}'
 
 metatask_check_for_fcst_files_all_mems:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 TEST_DIR = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(TEST_DIR, "..", "..", "ush", "check_flag_file_presence.sh")
-PATTERN = "get_obs_mrms_*_complete.txt"
+PATTERN = "get_obs_MRMS_*_complete.txt"
 
 
 class Testing(unittest.TestCase):
@@ -62,6 +62,6 @@ class Testing(unittest.TestCase):
         """ The script exits with status 2 if no obs days are given or if the
         pattern does not contain exactly one "*". """
         self.assertEqual(self._run(str(self.flag_dir), PATTERN).returncode, 2)
-        for pattern in ["get_obs_mrms_complete.txt", "get_obs_*_*_complete.txt"]:
+        for pattern in ["get_obs_MRMS_complete.txt", "get_obs_*_*_complete.txt"]:
             with self.subTest(pattern=pattern):
                 self.assertEqual(self._run(str(self.flag_dir), pattern, "20240429").returncode, 2)

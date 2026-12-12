@@ -77,7 +77,6 @@ printf "CALLING: ${cmd[*]}"
 #-----------------------------------------------------------------------
 #
 mkdir -p ${WFLOW_FLAG_FILES_DIR}
-# ${VARNAME,,} converts contents of VARNAME to lowercase
-file_bn="get_obs_${OBTYPE,,}"
+file_bn="get_obs_${OBTYPE}"
 touch "${WFLOW_FLAG_FILES_DIR}/${file_bn}_${YYMMDD}_complete.txt"
 
