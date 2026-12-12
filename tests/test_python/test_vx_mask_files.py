@@ -55,11 +55,14 @@ exit 1
 
 # The reserved names that test_no_reserved_names (in TestWorkflowVxMasks)
 # looks for in the mask files that come with the workflow: FULL, and the
-# three kinds of names of grids built into MET 12 (e.g. G212, DTC165 and
-# wwmca_north).  That test uses this pattern instead of gen_vx_mask because
-# the real gen_vx_mask may not be available where the unit tests run (e.g.
-# in the GitHub CI).
-RESERVED_VX_MASK_NAME_REGEX = re.compile(r"^(FULL|G[0-9]{3}|DTC[0-9]{3}|wwmca_.*)$")
+# names of the grids built into MET, which MET lists in its source file
+# src/libcode/vx_grid/find_grid_by_name.h.  These are the NCEP grids (e.g.
+# G212), the DTC grids (e.g. DTC165), wwmca_north and wwmca_south, UKV, and
+# (in MET versions after 12.0.1) CBS1p5 and CBS2p5.  That test uses this
+# pattern instead of gen_vx_mask because the real gen_vx_mask may not be
+# available where the unit tests run (e.g. in the GitHub CI).
+RESERVED_VX_MASK_NAME_REGEX = re.compile(
+    r"^(FULL|G[0-9]{3}|DTC[0-9]{3}|wwmca_.*|UKV|CBS[0-9]p[0-9])$")
 
 
 # unittest runs each method whose name starts with "test", so the number of
