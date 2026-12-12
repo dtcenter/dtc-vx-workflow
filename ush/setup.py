@@ -925,43 +925,52 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
         metatasks_for_each_valid_obtype[obtype] = metatasks
 
     # Set the Rocoto (meta)tasks needed by each valid field group.  These
-    # consist of
-    # the field group's forecast preprocessing and verification tasks (which
-    # are the same regardless of the obs type the field group is verified
-    # against).  A (meta)task that verifies more than one field group (e.g.
-    # SFC and UPA) is listed under each of them.  An empty list means that
-    # the field group has no (meta)tasks other than those of its obs types and
-    # those that clean_rocoto_dict() removes.  The (meta)tasks of a given field
-    # group are removed from the workflow if that field group is not to be
-    # verified, unless a field group to verify also needs them (e.g. if SFC
-    # is to be verified but UPA not, then all (meta)tasks common to both are
-    # kept in the workflow).
+    # consist of the field group's forecast preprocessing and verification
+    # tasks (which are the same regardless of the obs type the field group is
+    # verified against).  An empty list means that the field group has no
+    # (meta)tasks other than those of its obs types and those that
+    # clean_rocoto_dict() removes.  The (meta)tasks of a given field group are
+    # removed from the workflow if that field group is not to be verified.  A
+    # (meta)task may be listed under more than one field group (none is at
+    # present); it is then kept if any of them is to be verified.
     metatasks_for_each_valid_fg = {}
     for fg in valid_fgs:
         if fg == "APCP":
             metatasks = ["metatask_PcpCombine_fcst_APCP_all_accums_all_mems",
                          "metatask_GridStat_APCP_all_accums_all_mems",
-                         "metatask_GenEnsProd_EnsembleStat_APCP_all_accums",
+                         "metatask_GenEnsProd_fcst_APCP_all_accums",
+                         "metatask_EnsembleStat_APCP_all_accums",
                          "metatask_GridStat_APCP_all_accums_ensmean",
                          "metatask_GridStat_APCP_all_accums_ensprob"]
         elif fg == "ASNOW":
             metatasks = ["metatask_PcpCombine_fcst_ASNOW_all_accums_all_mems",
                          "metatask_GridStat_ASNOW_all_accums_all_mems",
-                         "metatask_GenEnsProd_EnsembleStat_ASNOW_all_accums",
+                         "metatask_GenEnsProd_fcst_ASNOW_all_accums",
+                         "metatask_EnsembleStat_ASNOW_all_accums",
                          "metatask_GridStat_ASNOW_all_accums_ensmean",
                          "metatask_GridStat_ASNOW_all_accums_ensprob"]
         elif fg == "REFC":
-            metatasks = ["metatask_GridStat_REFC_all_mems"]
+            metatasks = ["metatask_GridStat_REFC_all_mems",
+                         "metatask_GenEnsProd_fcst_REFC",
+                         "metatask_EnsembleStat_REFC",
+                         "metatask_GridStat_REFC_ensprob"]
         elif fg == "RETOP":
-            metatasks = ["metatask_GridStat_RETOP_all_mems"]
+            metatasks = ["metatask_GridStat_RETOP_all_mems",
+                         "metatask_GenEnsProd_fcst_RETOP",
+                         "metatask_EnsembleStat_RETOP",
+                         "metatask_GridStat_RETOP_ensprob"]
         elif fg == "SFC":
             metatasks = ["metatask_PointStat_SFC_all_mems",
-                         "metatask_PointStat_SFC_UPA_ensmean",
-                         "metatask_PointStat_SFC_UPA_ensprob"]
+                         "metatask_GenEnsProd_fcst_SFC",
+                         "metatask_EnsembleStat_SFC",
+                         "metatask_PointStat_SFC_ensmean",
+                         "metatask_PointStat_SFC_ensprob"]
         elif fg == "UPA":
             metatasks = ["metatask_PointStat_UPA_all_mems",
-                         "metatask_PointStat_SFC_UPA_ensmean",
-                         "metatask_PointStat_SFC_UPA_ensprob"]
+                         "metatask_GenEnsProd_fcst_UPA",
+                         "metatask_EnsembleStat_UPA",
+                         "metatask_PointStat_UPA_ensmean",
+                         "metatask_PointStat_UPA_ensprob"]
         elif fg == "AOD":
             metatasks = ["metatask_PointStat_AOD_all_mems"]
         elif fg == "PM25":
@@ -1008,9 +1017,8 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
                     rocoto_config["tasks"].pop(metatask)
 
     # Remove the (meta)tasks needed by each field group that is not being
-    # verified in this experiment and that are also not needed by another field
-    # group that is being verified, e.g. if SFC is to be verified but UPA is
-    # not, then the SFC/UPA ensemble PointStat metatasks are kept.
+    # verified in this experiment, except those that are also needed by a
+    # field group that is being verified.
     metatasks_needed_by_fgs_to_verify = set()
     metatasks_unneeded_by_fgs_to_verify = set()
     for fg in valid_fgs:

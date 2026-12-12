@@ -26,11 +26,10 @@ default_task_verify_det: &default_task_verify_det
   nodes: '{{ verification_resources.execution.nodes }}:ppn=1'
   queue: '&QUEUE_DEFAULT;'
 
-# Template for the deterministic GridStat tasks that verify a field group
-# (currently REFC and RETOP) against MRMS obs, used in
-# default_metatask_GridStat_vs_MRMS_all_mems.  Like the other default_* keys,
-# it is not itself a task (setup.py removes it from the workflow).
-default_task_GridStat_vs_MRMS: &default_task_GridStat_vs_MRMS
+# Template for the deterministic GridStat tasks of REFC and RETOP, used in
+# default_metatask_GridStat_REFC_RETOP_all_mems.  Like the other default_*
+# keys, it is not itself a task (setup.py removes it from the workflow).
+default_task_GridStat_REFC_RETOP: &default_task_GridStat_REFC_RETOP
   <<: *default_task_verify_det
   attrs:
     <<: *default_attrs
@@ -38,10 +37,10 @@ default_task_GridStat_vs_MRMS: &default_task_GridStat_vs_MRMS
   command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
   envars:
     <<: *default_vars
-    OBS_DIR: '&MRMS_OBS_DIR;'
+    OBS_DIR: '#OBS_DIR#'
     FIELD_GROUP: '#FIELD_GROUP#'
     METPLUSTOOLNAME: 'GRIDSTAT'
-    OBTYPE: 'MRMS'
+    OBTYPE: '#OBTYPE#'
     ENSMEM_INDX: "#mem#"
   memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
   nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
@@ -113,12 +112,12 @@ default_task_PointStat_PM: &default_task_PointStat_PM
 
 # Templates for the metatasks that run a deterministic GridStat task for each
 # member.  Each is used inside a metatask for one field group that defines the
-# metatask variable FIELD_GROUP.
-default_metatask_GridStat_vs_MRMS_all_mems: &default_metatask_GridStat_vs_MRMS_all_mems
+# metatask variables FIELD_GROUP, OBTYPE, and OBS_DIR, each with one value.
+default_metatask_GridStat_REFC_RETOP_all_mems: &default_metatask_GridStat_REFC_RETOP_all_mems
   var:
     mem: &mem_all '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-  task_GridStat_#FIELD_GROUP#_vs_MRMS_mem#mem#:
-    <<: *default_task_GridStat_vs_MRMS
+  task_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_mem#mem#:
+    <<: *default_task_GridStat_REFC_RETOP
 
 # Templates for the metatasks that run a deterministic PointStat task for each
 # member.  Each is used inside a metatask for one field group that defines the
@@ -138,8 +137,13 @@ default_metatask_PointStat_PM_all_mems: &default_metatask_PointStat_PM_all_mems
 metatask_GridStat_APCP_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
+    # OBTYPE and OBS_DIR each contain the same value repeated once for each
+    # accumulation in ACCUM_HH (i.e. each one in VX_APCP_ACCUMS_HRS that is
+    # not longer than the forecast), so that they have as many values as
+    # ACCUM_HH.
     OBTYPE: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }} {% endif %}{% endfor %}'
-  metatask_GridStat_APCP#ACCUM_HH#h_all_mems:
+    OBS_DIR: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }}_OBS_DIR; {% endif %}{% endfor %}'
+  metatask_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
     task_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_mem#mem#:
@@ -150,11 +154,11 @@ metatask_GridStat_APCP_all_accums_all_mems:
       command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
       envars:
         <<: *default_vars
-        OBS_DIR: '&CCPA_OBS_DIR;'
+        OBS_DIR: '#OBS_DIR#'
         FIELD_GROUP: 'APCP'
         ACCUM_HH: '#ACCUM_HH#'
         METPLUSTOOLNAME: 'GRIDSTAT'
-        OBTYPE: 'CCPA'
+        OBTYPE: '#OBTYPE#'
         ENSMEM_INDX: "#mem#"
       memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
       nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
@@ -163,7 +167,7 @@ metatask_GridStat_APCP_all_accums_all_mems:
         and:
           taskdep_pcpcombine_obs:
             attrs:
-              task: PcpCombine_obs_CCPA_APCP#ACCUM_HH#h
+              task: PcpCombine_obs_#OBTYPE#_APCP#ACCUM_HH#h
           taskdep_pcpcombine_fcst:
             attrs:
               task: PcpCombine_fcst_APCP#ACCUM_HH#h_mem#mem#
@@ -171,8 +175,13 @@ metatask_GridStat_APCP_all_accums_all_mems:
 metatask_GridStat_ASNOW_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
+    # OBTYPE and OBS_DIR each contain the same value repeated once for each
+    # accumulation in ACCUM_HH (i.e. each one in VX_ASNOW_ACCUMS_HRS that is
+    # not longer than the forecast), so that they have as many values as
+    # ACCUM_HH.
     OBTYPE: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }} {% endif %}{% endfor %}'
-  metatask_GridStat_ASNOW#ACCUM_HH#h_all_mems:
+    OBS_DIR: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }}_OBS_DIR; {% endif %}{% endfor %}'
+  metatask_GridStat_ASNOW#ACCUM_HH#h_vs_#OBTYPE#_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
     task_GridStat_ASNOW#ACCUM_HH#h_vs_#OBTYPE#_mem#mem#:
@@ -183,11 +192,11 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
       command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
       envars:
         <<: *default_vars
-        OBS_DIR: '&NOHRSC_OBS_DIR;'
+        OBS_DIR: '#OBS_DIR#'
         FIELD_GROUP: 'ASNOW'
         ACCUM_HH: '#ACCUM_HH#'
         METPLUSTOOLNAME: 'GRIDSTAT'
-        OBTYPE: 'NOHRSC'
+        OBTYPE: '#OBTYPE#'
         ENSMEM_INDX: "#mem#"
       memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
       nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
@@ -196,7 +205,7 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
         and:
           taskdep_pcpcombine_obs:
             attrs:
-              task: PcpCombine_obs_NOHRSC_ASNOW#ACCUM_HH#h
+              task: PcpCombine_obs_#OBTYPE#_ASNOW#ACCUM_HH#h
           taskdep_pcpcombine_fcst:
             attrs:
               task: PcpCombine_fcst_ASNOW#ACCUM_HH#h_mem#mem#
@@ -204,14 +213,18 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
 metatask_GridStat_REFC_all_mems:
   var:
     FIELD_GROUP: 'REFC'
-  metatask_GridStat_#FIELD_GROUP#_vs_MRMS_all_mems:
-    <<: *default_metatask_GridStat_vs_MRMS_all_mems
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}_OBS_DIR;'
+  metatask_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_GridStat_REFC_RETOP_all_mems
 
 metatask_GridStat_RETOP_all_mems:
   var:
     FIELD_GROUP: 'RETOP'
-  metatask_GridStat_#FIELD_GROUP#_vs_MRMS_all_mems:
-    <<: *default_metatask_GridStat_vs_MRMS_all_mems
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}_OBS_DIR;'
+  metatask_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_GridStat_REFC_RETOP_all_mems
 
 metatask_PointStat_SFC_all_mems:
   var:
