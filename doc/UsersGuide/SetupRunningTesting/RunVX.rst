@@ -1303,54 +1303,68 @@ After a few (3-5) minutes, ``rocotostat`` should show a status-monitoring table.
 
 .. _Success:
 
-The workflow run is complete when all tasks have "SUCCEEDED". If everything goes smoothly, users will eventually see a workflow status table similar to the following: 
+The workflow run is complete when all tasks have "SUCCEEDED". If everything goes smoothly, users
+will eventually see a workflow status table similar to the following one from the
+``MET_verification`` WE2E test:
 
 .. code-block:: console
 
-   CYCLE              TASK                   JOBID         STATE        EXIT STATUS   TRIES   DURATION
-   ==========================================================================================================
-   201906151800   make_grid                4953154       SUCCEEDED         0          1          5.0
-   201906151800   make_orog                4953176       SUCCEEDED         0          1         26.0
-   201906151800   make_sfc_climo           4953179       SUCCEEDED         0          1         33.0
-   201906151800   get_extrn_ics            4953155       SUCCEEDED         0          1          2.0
-   201906151800   get_extrn_lbcs           4953156       SUCCEEDED         0          1          2.0
-   201906151800   make_ics_mem000          4953184       SUCCEEDED         0          1         16.0
-   201906151800   make_lbcs_mem000         4953185       SUCCEEDED         0          1         71.0
-   201906151800   run_fcst_mem000          4953196       SUCCEEDED         0          1       1035.0
-   201906151800   run_post_mem000_f000     4953244       SUCCEEDED         0          1          5.0
-   201906151800   run_post_mem000_f001     4953245       SUCCEEDED         0          1          4.0
-   ...
-   201906151800   run_post_mem000_f012     4953381       SUCCEEDED         0          1          7.0
-   201906151800   integration_test_mem000     4953237       SUCCEEDED         0          1          7.0
+   CYCLE          TASK                                 JOBID      STATE EXIT STATUS  TRIES DURATION
+   ================================================================================================
+   201906150000   get_obs_CCPA                      28896211  SUCCEEDED           0      1     22.0
+   201906150000   get_obs_MRMS                      28896213  SUCCEEDED           0      1     22.0
+   201906150000   get_obs_NDAS                      28896217  SUCCEEDED           0      1     22.0
+   201906150000   PB2NC_obs_NDAS                    28896323  SUCCEEDED           0      1     36.0
+   ================================================================================================
+   201906151800   PcpCombine_obs_CCPA_APCP01h       28896326  SUCCEEDED           0      1     13.0
+   201906151800   PcpCombine_obs_CCPA_APCP03h       28896331  SUCCEEDED           0      1     11.0
+   201906151800   PcpCombine_obs_CCPA_APCP06h       28896335  SUCCEEDED           0      1     11.0
+   201906151800   check_for_fcst_files_mem000       28896223  SUCCEEDED           0      1      8.0
+   201906151800   PcpCombine_fcst_APCP01h_mem000    28896435  SUCCEEDED           0      1     11.0
+   201906151800   PcpCombine_fcst_APCP03h_mem000    28896436  SUCCEEDED           0      1     11.0
+   201906151800   PcpCombine_fcst_APCP06h_mem000    28896440  SUCCEEDED           0      1     10.0
+   201906151800   GridStat_APCP01h_vs_CCPA_mem000   28896834  SUCCEEDED           0      1     18.0
+   201906151800   GridStat_APCP03h_vs_CCPA_mem000   28896838  SUCCEEDED           0      1     12.0
+   201906151800   GridStat_APCP06h_vs_CCPA_mem000   28896840  SUCCEEDED           0      1     11.0
+   201906151800   GridStat_REFC_vs_MRMS_mem000      28896443  SUCCEEDED           0      1    112.0
+   201906151800   GridStat_RETOP_vs_MRMS_mem000     28896446  SUCCEEDED           0      1    137.0
+   201906151800   PointStat_SFC_vs_NDAS_mem000      28896448  SUCCEEDED           0      1     52.0
+   201906151800   PointStat_UPA_vs_NDAS_mem000      28896450  SUCCEEDED           0      1     58.0
+   ================================================================================================
+   201906160000   get_obs_MRMS                      28896226  SUCCEEDED           0      1     22.0
+   201906160000   get_obs_NDAS                      28896228  SUCCEEDED           0      1     22.0
+   201906160000   PB2NC_obs_NDAS                    28896346  SUCCEEDED           0      1     15.0
 
-If users choose to run METplus verification tasks as part of their experiment, the output above will include additional lines after ``run_post_mem000_f012``. The output will resemble the following but may be significantly longer when using ensemble verification: 
+For an ensemble experiment, the table also contains tasks for the other ensemble members and
+tasks that verify the ensemble as a whole.  Below is part of the table from the
+``MET_ensemble_verification`` WE2E test (``...`` marks omitted lines):
 
 .. code-block:: console
 
-   CYCLE          TASK                                 JOBID          STATE       EXIT STATUS   TRIES   DURATION
-   ================================================================================================================
-   201906151800   make_grid                            30466134       SUCCEEDED        0          1          5.0
+   CYCLE          TASK                                 JOBID      STATE EXIT STATUS  TRIES DURATION
+   ================================================================================================
+   202105120000   get_obs_CCPA                      28896220  SUCCEEDED           0      1     22.0
+   202105120000   get_obs_MRMS                      28896221  SUCCEEDED           0      1     22.0
+   202105120000   get_obs_NDAS                      28896222  SUCCEEDED           0      1     22.0
+   202105120000   PB2NC_obs_NDAS                    28896333  SUCCEEDED           0      1     39.0
+   ================================================================================================
+   202105121200   check_for_fcst_files_mem000       28896225  SUCCEEDED           0      1      8.0
+   202105121200   check_for_fcst_files_mem001       28896227  SUCCEEDED           0      1      7.0
+   202105121200   PcpCombine_fcst_APCP01h_mem000    28896449  SUCCEEDED           0      1     12.0
+   202105121200   PcpCombine_fcst_APCP01h_mem001    28896354  SUCCEEDED           0      1     13.0
+   202105121200   GridStat_APCP01h_vs_CCPA_mem000   28896842  SUCCEEDED           0      1     11.0
+   202105121200   GridStat_APCP01h_vs_CCPA_mem001   28896455  SUCCEEDED           0      1     10.0
    ...
-   201906151800   run_post_mem000_f012                 30468271       SUCCEEDED        0          1          7.0
-   201906151800   get_obs_ccpa                         46903539       SUCCEEDED        0          1          9.0
-   201906151800   get_obs_mrms                         46903540       SUCCEEDED        0          1         12.0
-   201906151800   get_obs_ndas                         46903541       SUCCEEDED        0          1          9.0
+   202105121200   GenEnsProd_fcst_APCP01h           28896846  SUCCEEDED           0      1     30.0
+   202105121200   EnsembleStat_APCP01h_vs_CCPA      28897018  SUCCEEDED           0      1     22.0
+   202105121200   GridStat_APCP01h_vs_CCPA_ensmean  28897021  SUCCEEDED           0      1     14.0
+   202105121200   GridStat_APCP01h_vs_CCPA_ensprob  28897024  SUCCEEDED           0      1     20.0
    ...
-   201906151800   run_gridstatvx                       30468420       SUCCEEDED        0          1         53.0
-   201906151800   run_gridstatvx_refc                  30468421       SUCCEEDED        0          1        934.0
-   201906151800   run_gridstatvx_retop                 30468422       SUCCEEDED        0          1       1002.0
-   201906151800   run_gridstatvx_03h                   30468491       SUCCEEDED        0          1         43.0
-   201906151800   run_gridstatvx_06h                   30468492       SUCCEEDED        0          1         29.0
-   201906151800   run_gridstatvx_24h                   30468493       SUCCEEDED        0          1         20.0
-   201906151800   run_pointstatvx                      30468423       SUCCEEDED        0          1        670.0
+   202105121200   GenEnsProd_fcst_SFC               28896397  SUCCEEDED           0      1    138.0
+   202105121200   EnsembleStat_SFC_vs_NDAS          28897027  SUCCEEDED           0      1     54.0
+   202105121200   PointStat_SFC_vs_NDAS_ensmean     28897028  SUCCEEDED           0      1     28.0
+   202105121200   PointStat_SFC_vs_NDAS_ensprob     28897029  SUCCEEDED           0      1     52.0
    ...
-   201906151800   run_MET_GridStat_vx_APCP01h_mem000      -                   -                   -         -             -
-   201906151800   run_MET_GridStat_vx_APCP03h_mem000      -                   -                   -         -             -
-   201906151800   run_MET_GridStat_vx_APCP06h_mem000      -                   -                   -         -             -
-   201906151800   run_MET_GridStat_vx_REFC_mem000         -                   -                   -         -             -
-   201906151800   run_MET_GridStat_vx_RETOP_mem000        -                   -                   -         -             -
-   201906151800   run_MET_PointStat_vx_SFC_mem000         -                   -                   -         -             -
-   201906151800   run_MET_PointStat_vx_UPA_mem000         -                   -                   -         -             -
 
 After finishing the experiment, open the crontab using ``crontab -e`` and delete the crontab entry.
 
@@ -1380,29 +1394,36 @@ This will output the last 40 lines of the log file, which lists the status of th
 
 .. code-block:: console
 
-   CYCLE                          TASK                       JOBID        STATE   EXIT STATUS   TRIES  DURATION
-   ======================================================================================================
-   201906151800              make_grid         druby://hfe01:33728   SUBMITTING             -       0       0.0
-   201906151800              make_orog                           -            -             -       -         -
-   201906151800         make_sfc_climo                           -            -             -       -         -
-   201906151800          get_extrn_ics         druby://hfe01:33728   SUBMITTING             -       0       0.0
-   201906151800         get_extrn_lbcs         druby://hfe01:33728   SUBMITTING             -       0       0.0
-   201906151800        make_ics_mem000                           -            -             -       -         -
-   201906151800       make_lbcs_mem000                           -            -             -       -         -
-   201906151800        run_fcst_mem000                           -            -             -       -         -
-   201906151800   run_post_mem000_f000                           -            -             -       -         -
-   201906151800   run_post_mem000_f001                           -            -             -       -         -
-   201906151800   run_post_mem000_f002                           -            -             -       -         -
-   201906151800   run_post_mem000_f003                           -            -             -       -         -
-   201906151800   run_post_mem000_f004                           -            -             -       -         -
-   201906151800   run_post_mem000_f005                           -            -             -       -         -
-   201906151800   run_post_mem000_f006                           -            -             -       -         -
-   201906151800   integration_test_mem000
+   CYCLE          TASK                                 JOBID      STATE EXIT STATUS  TRIES DURATION
+   ================================================================================================
+   201906150000   get_obs_CCPA                      28896211     QUEUED           -      0      0.0
+   201906150000   get_obs_MRMS                      28896213     QUEUED           -      0      0.0
+   201906150000   get_obs_NDAS                      28896217     QUEUED           -      0      0.0
+   201906150000   PB2NC_obs_NDAS                           -          -           -      -        -
+   ================================================================================================
+   201906151800   PcpCombine_obs_CCPA_APCP01h              -          -           -      -        -
+   201906151800   PcpCombine_obs_CCPA_APCP03h              -          -           -      -        -
+   201906151800   PcpCombine_obs_CCPA_APCP06h              -          -           -      -        -
+   201906151800   check_for_fcst_files_mem000       28896223     QUEUED           -      0      0.0
+   201906151800   PcpCombine_fcst_APCP01h_mem000           -          -           -      -        -
+   201906151800   PcpCombine_fcst_APCP03h_mem000           -          -           -      -        -
+   201906151800   PcpCombine_fcst_APCP06h_mem000           -          -           -      -        -
+   201906151800   GridStat_APCP01h_vs_CCPA_mem000          -          -           -      -        -
+   201906151800   GridStat_APCP03h_vs_CCPA_mem000          -          -           -      -        -
+   201906151800   GridStat_APCP06h_vs_CCPA_mem000          -          -           -      -        -
+   201906151800   GridStat_REFC_vs_MRMS_mem000             -          -           -      -        -
+   201906151800   GridStat_RETOP_vs_MRMS_mem000            -          -           -      -        -
+   201906151800   PointStat_SFC_vs_NDAS_mem000             -          -           -      -        -
+   201906151800   PointStat_UPA_vs_NDAS_mem000             -          -           -      -        -
+   ================================================================================================
+   201906160000   get_obs_MRMS                      28896226     QUEUED           -      0      0.0
+   201906160000   get_obs_NDAS                      28896228     QUEUED           -      0      0.0
+   201906160000   PB2NC_obs_NDAS                           -          -           -      -        -
 
    Summary of workflow status:
    ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-     0 out of 1 cycles completed.
+     0 out of 3 cycles completed.
      Workflow status:  IN PROGRESS
 
 If all the tasks complete successfully, the "Workflow status" at the bottom of the log file will change from "IN PROGRESS" to "SUCCESS". If certain tasks could not complete, the "Workflow status" will instead change to "FAILURE". Error messages for each task can be found in the task log files located in ``$EXPTDIR/log``. Users can look at the log file for a failed task to determine what caused the failure. For example, if the ``make_grid`` task failed, users can open the ``make_grid.log`` file to see what caused the problem: 
