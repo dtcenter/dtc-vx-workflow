@@ -9,6 +9,7 @@ The script is intended to be called from jobs/GRIDSTAT_OR_POINTSTAT_ENSMEAN.sh.
 import argparse
 import logging
 import os
+import time
 
 from multiprocessing import Pool
 from pathlib import Path
@@ -19,7 +20,8 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
      get_vx_mask_grids_and_files, make_ensmean_var_list, merge_field_configs,
-     render_metplus_confs, run_metplus, setup_logging
+     render_metplus_confs, run_metplus, log_metplus_run_stats,
+     log_output_size, setup_logging
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -245,8 +247,11 @@ def gridstat_or_pointstat_ensmean(
     mpargs = [(common_conf, config_fn) for config_fn in conf_files]
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified
+    output_start = time.time()
     with Pool(processes=numprocs) as pool:
-        pool.starmap(run_metplus,mpargs)
+        run_stats = pool.starmap(run_metplus,mpargs)
+    log_metplus_run_stats(lgr, run_stats)
+    log_output_size(lgr, output_dir, met_filedir_name, output_start)
 
     lgr.info(f"{metplus_tool_camel_case}_ensmean completed successfully.")
 
