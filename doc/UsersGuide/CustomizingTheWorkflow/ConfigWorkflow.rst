@@ -973,10 +973,17 @@ VX Parameters for Forecasts
    A tool's ``NPROCS`` also determines the number of cores requested for its jobs (one per
    process) and, by default, their memory (``execution.memory``).
 
+   To check whether these settings fit, look at the end of a task's log in ``$EXPTDIR/log``.  Each
+   job prints its elapsed time, the most memory it used at any one moment, and its memory limit
+   (the ``Job resources:`` line).  Jobs that run METplus tools also print the time and peak memory
+   of each METplus run, and a summary of them.  See :numref:`Section %s <TaskResources>` for
+   details.
 
+
+.. _TaskSpecificSections:
 
 Task-specific sections
-===================
+======================
 
 The following sections of the config file all apply to a specific workflow task, which usually runs a single MET/METplus task.
 Unlike the above sections, each of these sections contains an ``execution:`` subsection where runtime settings for that particular job can be set.
