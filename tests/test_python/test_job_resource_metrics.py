@@ -235,13 +235,32 @@ class TestReportJobResources(unittest.TestCase):
         self.assertIn("cgroup v2 /pbs_jobs.service/jobid/123.desched1", result.stdout)
 
     def test_cgroup_v2_no_limit(self) -> None:
-        """ cgroup v2, with no limit on the cgroup itself (as in a Slurm task). """
+        """ cgroup v2, with no limit on the cgroup or any above it. """
         self._write(self.proc_cgroup, "0::/job_9/step_batch/user/task_0\n")
         cg = self.tmp / "cgroup" / "job_9" / "step_batch" / "user" / "task_0"
         self._write(cg / "memory.peak", f"{2 * GIB}\n")
         self._write(cg / "memory.max", "max\n")
+        self._write(self.tmp / "cgroup" / "job_9" / "memory.max", "max\n")
         result = self._run({"SLURM_JOB_ID": "9"})
-        self.assertIn("peak memory 2.00 GiB (no limit on this cgroup)", result.stdout)
+        self.assertIn("peak memory 2.00 GiB (no memory limit)", result.stdout)
+
+    def test_cgroup_v2_limit_on_parent(self) -> None:
+        """ cgroup v2 as Slurm sets it up: the limit is on the job's cgroup, above the cgroup
+        the batch script runs in, and the smallest limit on the path is the one shown. """
+        self._write(self.proc_cgroup,
+                    "0::/system.slice/slurmstepd.scope/job_9/step_batch/user/task_0\n")
+        scope = self.tmp / "cgroup" / "system.slice" / "slurmstepd.scope"
+        cg = scope / "job_9" / "step_batch" / "user" / "task_0"
+        self._write(cg / "memory.peak", f"{5 * GIB}\n")
+        self._write(cg / "memory.max", "max\n")
+        self._write(cg.parent / "memory.max", "max\n")
+        self._write(scope / "job_9" / "step_batch" / "memory.max", f"{48 * GIB}\n")
+        self._write(scope / "job_9" / "memory.max", f"{32 * GIB}\n")
+        self._write(scope / "memory.max", f"{256 * GIB}\n")
+        result = self._run({"SLURM_JOB_ID": "9"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("peak memory 5.00 GiB (limit 32.00 GiB)", result.stdout)
+        self.assertIn("/job_9/step_batch/user/task_0", result.stdout)
 
     def test_cgroup_v1(self) -> None:
         """ cgroup v1: uses the hierarchy with the memory controller. """
@@ -250,8 +269,9 @@ class TestReportJobResources(unittest.TestCase):
         cg = self.tmp / "cgroup" / "memory" / "slurm" / "uid_1" / "job_9" / "step_batch"
         self._write(cg / "memory.max_usage_in_bytes", f"{3 * GIB}\n")
         self._write(cg / "memory.limit_in_bytes", "9223372036854771712\n")
+        self._write(cg.parent / "memory.limit_in_bytes", f"{12 * GIB}\n")
         result = self._run({"SLURM_JOB_ID": "9"})
-        self.assertIn("peak memory 3.00 GiB (no limit on this cgroup)", result.stdout)
+        self.assertIn("peak memory 3.00 GiB (limit 12.00 GiB)", result.stdout)
         self.assertIn("cgroup v1 /slurm/uid_1/job_9/step_batch", result.stdout)
 
     def test_not_available(self) -> None:
