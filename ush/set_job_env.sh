@@ -43,3 +43,7 @@ if [ ! -z "${ENSMEM_INDX}" ]; then
   ENSMEM_ARG="--ensmem_index=${ENSMEM_INDX}"
 fi
 
+# On exit, print the job's elapsed time and peak memory (see
+# ush/bash_utils/report_job_resources.sh).  Only in batch jobs.
+. $USHdir/bash_utils/report_job_resources.sh
+trap report_job_resources EXIT
