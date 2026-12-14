@@ -16,7 +16,7 @@ script goes in the crontab; a separate cron entry for update_baseline.py would b
      the baseline, in which case the baseline is reused instead of rebuilt.
   4. Launch the oldest queued PR test.
   5. Remove the requests of a PR made stale by a test of a newer commit of the PR, and set the
-     RT pending / RT running / RT error labels from the queue. Progress is shown with labels
+     RT pending / RT running / RT error / RT diffs labels from the queue. Progress is shown with labels
      rather than comments, since every comment emails everyone subscribed to the PR.
 
 Each call also warns when the disk quota is nearly used up (see update_baseline.check_disk_space).
@@ -77,12 +77,19 @@ RUN_LABEL = "run_RT"
 PENDING_LABEL = "RT pending"
 RUNNING_LABEL = "RT running"
 ERROR_LABEL = "RT error"
+DIFF_LABEL = "RT diffs"
+STATUS_LABELS = (PENDING_LABEL, RUNNING_LABEL, ERROR_LABEL, DIFF_LABEL)
 # test states in which a request counts as running (see test_state)
 RUNNING_STATES = ("LAUNCHED", "DIFF_PENDING", "DIFFING", "REPORTING")
-# final statuses (in result.json) of requests whose tests ran or were meant to, and which of
-# them get the error label; skipped and cancelled requests leave the earlier result standing
-OUTCOMES = ("PASSED", "FAILED", "LAUNCH_FAILED")
-ERROR_OUTCOMES = ("FAILED", "LAUNCH_FAILED")
+# Final statuses (in result.json) of requests whose tests ran or were meant to, with the label
+# each gives the PR; skipped and cancelled requests leave the earlier result standing.
+# DIFFERS: everything ran, but the output differs from the baseline, which a PR may well intend;
+# FAILED and LAUNCH_FAILED: something went wrong, and needs looking into.
+OUTCOME_LABELS = {"PASSED": None, "DIFFERS": DIFF_LABEL, "FAILED": ERROR_LABEL, "LAUNCH_FAILED": ERROR_LABEL}
+# run_diff.py statuses that are differences in the output, rather than signs of a problem: changed
+# files, and tests or dates present in only one of the two outputs (e.g. a test added by the PR)
+DIFFERENCE_STATUSES = ("FAILED (diffs found)", "FAILED (not in baseline)", "FAILED (not in baseline output)",
+                       "FAILED (not in new output)")
 DEFAULT_TOKEN_FILE = "~/.config/dtc-vx-workflow/github_token"
 # directory in the regression directory for the PR test queue (it can also hold the clone that
 # cron runs this script from, as long as that is not named pr_*)
@@ -596,12 +603,20 @@ def report(args, github, test_dir: Path):
     baseline_commit = Path(baseline).name[len("output."):] if baseline else info.get("baseline_commit", "?")
 
     differ = {t: st for t, st in diff.get("tests", {}).items() if st != "SUCCEEDED"}
-    if run_result["status"] == "PASSED" and "tests" in diff and not differ:
-        overall = "PASSED"
-        headline = "All experiments completed, and the output matches the baseline."
-    else:
+    if run_result["status"] != "PASSED" or "tests" not in diff:
         overall = "FAILED"
         headline = "Some checks did not pass; see below."
+    elif not differ:
+        overall = "PASSED"
+        headline = "All experiments completed, and the output matches the baseline."
+    elif all(s in DIFFERENCE_STATUSES for st in differ.values() for s in st.split("; ")):
+        overall = "DIFFERS"
+        headline = (f"All experiments completed, but the output of {len(differ)} test(s) differs from the"
+                    f" baseline. If this PR is meant to change these results, that is expected;"
+                    f" reviewers should check that the differences below are the ones intended.")
+    else:
+        overall = "FAILED"
+        headline = "All experiments completed, but the diff found problems; see below."
 
     if "tests" in diff:
         n = len(diff["tests"])
@@ -713,9 +728,9 @@ def same_tree(clone: Path, merge_sha, develop_sha: str) -> bool:
 
 
 def sync_labels(args, github, pr_root: Path):
-    """Set the pending, running and error labels from the queue on disk: a PR has the pending
-    label if it has a queued request, and the running label if it has one in progress. Otherwise,
-    it has the error label if its latest test failed (see ERROR_OUTCOMES). Working the labels out
+    """Set the status labels from the queue on disk: a PR has the pending label if it has a
+    queued request, and the running label if it has one in progress. Otherwise, it has the label
+    for the outcome of its latest test, if any (see OUTCOME_LABELS). Working the labels out
     from the queue each time (rather than adding and removing them step by step) puts them right
     again after a failed call or a change by hand. Failures are reported but don't stop anything."""
     wanted, outcome, unknown = {}, {}, set()
@@ -730,7 +745,7 @@ def sync_labels(args, github, pr_root: Path):
                 labels.add(RUNNING_LABEL)
             else:
                 status = read_result(test_dir)
-                if status in OUTCOMES:
+                if status in OUTCOME_LABELS:
                     outcome[number] = status
         except Exception as e:
             # a damaged request (reported by process_active_tests): leave this PR's labels alone
@@ -739,12 +754,12 @@ def sync_labels(args, github, pr_root: Path):
     for number in unknown:
         wanted.pop(number)
     for number, labels in wanted.items():
-        if not labels and outcome.get(number) in ERROR_OUTCOMES:
-            labels.add(ERROR_LABEL)
+        if not labels and OUTCOME_LABELS.get(outcome.get(number)):
+            labels.add(OUTCOME_LABELS[outcome[number]])
     try:
         # PRs closed while queued or running have their labels removed too
         have = {label: set(labeled_prs(github, label, state="all"))
-                for label in (PENDING_LABEL, RUNNING_LABEL, ERROR_LABEL)}
+                for label in STATUS_LABELS}
         for label, numbers in have.items():
             for number in sorted((set(wanted) | numbers) - unknown):
                 if label in wanted.get(number, set()) and number not in numbers:
@@ -757,8 +772,8 @@ def sync_labels(args, github, pr_root: Path):
                                   what=f"remove the {label} label from PR #{number}")
                     logging.info(f"Removed the {label} label from PR #{number}")
     except Exception as e:
-        logging.log(NOTICE, f"ERROR: Could not update the {PENDING_LABEL}, {RUNNING_LABEL}"
-                            f" and {ERROR_LABEL} labels: {e}\nThey will be set again on the next call.")
+        logging.log(NOTICE, f"ERROR: Could not update the {', '.join(STATUS_LABELS)} labels: {e}\n"
+                            f"They will be set again on the next call.")
 
 
 def remove_superseded(args, pr_root: Path):
@@ -777,7 +792,7 @@ def remove_superseded(args, pr_root: Path):
 
 def remove_superseded_pr(args, requests: list):
     """remove_superseded for the requests of one PR, oldest first."""
-    tested = [d for d in requests if test_state(d) == "DONE" and read_result(d) in ("PASSED", "FAILED")]
+    tested = [d for d in requests if test_state(d) == "DONE" and read_result(d) in ("PASSED", "DIFFERS", "FAILED")]
     if not tested:
         return
     newest = tested[-1]
