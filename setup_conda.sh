@@ -10,8 +10,8 @@ SCRIPT_DIR=$(builtin cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Parse arguments.  This script accepts the following (in any order):
 #
-# - The name of the conda environment to activate (vx_workflow, vx_diff or
-#   vcast; default: vx_workflow).
+# - The name of the conda environment to activate (vx_workflow, vx_diff,
+#   vx_docs or vcast; default: vx_workflow).
 # - The flag --non-interactive.  When sourcing this script from other
 #   scripts that run non-interactively (e.g. from a cron job or a batch
 #   job), this script should also run non-interactively.  With this flag,
@@ -121,9 +121,13 @@ conda activate
 # name argument (parsed above):
 #   (none)   -> vx_workflow (main workflow environment)
 #   vx_diff  -> vx_diff      (regression-test diff utility)
+#   vx_docs  -> vx_docs      (documentation build)
 #   vcast    -> vcast        (VCasT plotting/statistics tool)
+ENV_YAML=${SCRIPT_DIR}/environment.yml
 if [ "${ENV_NAME}" == vx_diff ]; then
   ENV_YAML=${SCRIPT_DIR}/tests/regression/environment.yml
+elif [ "${ENV_NAME}" == vx_docs ]; then
+  ENV_YAML=${SCRIPT_DIR}/doc/environment.yml
 elif [ "${ENV_NAME}" == vcast ]; then
   ENV_YAML=${SCRIPT_DIR}/vcast_environment.yml
   # VCasT's dependencies are all installed from conda-forge (see vcast_environment.yml).

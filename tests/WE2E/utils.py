@@ -293,6 +293,10 @@ def update_expt_status(expt: dict, name: str, refresh: bool = False, delay: int 
             time.sleep(delay)
             subprocess.run(rocotorun_cmd)
 
+        # Extra delay for Derecho/Casper
+        time.sleep(delay)
+
+
     logging.debug(f"Reading database for experiment {name}, updating experiment dictionary")
     try:
         # This section of code queries the "job" table of the rocoto database, returning a list
@@ -329,8 +333,14 @@ def update_expt_status(expt: dict, name: str, refresh: bool = False, delay: int 
             continue
         statuses.append(expt[task]["status"])
 
+    # A job in "UNKNOWN" status has been submitted, but rocoto could not get its state from the
+    # batch system. Typically this occurs on Casper/Derecho where qstat output is cached and not
+    # updated live. The job may still be queued or running, or it may have finished, so we
+    # continue tracking until rocoto determines its final state. A job in "LOST" status is one
+    # whose state could not be determined several times in a row, and will be retried if it has
+    # tries left (otherwise rocoto marks it "DEAD").
     if "DEAD" in statuses:
-        still_live = ["RUNNING", "SUBMITTING", "QUEUED", "FAILED"]
+        still_live = ["RUNNING", "SUBMITTING", "QUEUED", "FAILED", "UNKNOWN", "LOST"]
         if any(status in still_live for status in statuses):
             logging.debug(f'DEAD job in experiment {name}; continuing to track until all jobs are '\
                            'complete')
@@ -338,12 +348,12 @@ def update_expt_status(expt: dict, name: str, refresh: bool = False, delay: int 
         else:
             expt["status"] = "DEAD"
             return expt
-    elif "RUNNING" in statuses:
+    elif "RUNNING" in statuses or "UNKNOWN" in statuses:
         expt["status"] = "RUNNING"
     elif "QUEUED" in statuses:
         expt["status"] = "QUEUED"
-    elif "FAILED" in statuses or "SUBMITTING" in statuses:
-        # Job in "FAILED" status means it will be retried
+    elif "FAILED" in statuses or "LOST" in statuses or "SUBMITTING" in statuses:
+        # Job in "FAILED" or "LOST" status means it will be retried
         expt["status"] = "SUBMITTING"
     elif "SUCCEEDED" in statuses:
         # If all task statuses are "SUCCEEDED", set the experiment status to "SUCCEEDED". This

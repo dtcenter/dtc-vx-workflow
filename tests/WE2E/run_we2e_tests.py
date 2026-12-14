@@ -45,10 +45,10 @@ def run_we2e_tests(args) -> None:
     # Set some variables based on input arguments
     machine = args.machine.lower()
 
-    # Derecho requires long delay between calls to rocotorun due to system-level cacheing of
-    # job statuses
-    if machine=="derecho" and args.delay < 60:
-        logging.info("Derecho requires 60 second delay between calls to rocotorun")
+    # Derecho and Casper require long delay between calls to rocotorun due to system-level cacheing
+    # of job statuses
+    if machine in ["derecho", "casper"] and args.delay < 60:
+        logging.info("NCAR systems require 60 second delay between calls to rocotorun")
         args.delay=60
 
     tests_to_run = get_tests_to_run(args.tests)
