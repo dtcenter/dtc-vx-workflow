@@ -525,14 +525,16 @@ ensemble:
     # Turns on NMEP calculations, Sets GEN_ENS_PROD_ENSEMBLE_FLAG_NMEP in GenEnsProd
     FLAG_NMEP: false
     # The following settings all end up in the GenEnsProd conf file, prepended with "GEN_ENS_PROD_NMEP_SMOOTH_"
-    # A list of candidate widths (in number of gridpoints) in increasing order
+    # Width (in number of gridpoints) of the smoother applied to raw NMEP probability values.
+    # Must be a single value, not a list.
     WIDTH: 1
     # Valid shapes are CIRCLE or SQUARE
     SHAPE: 'CIRCLE'
     # A number between 0 and 1 specifying the required ratio of valid data in the neighborhood for an output value to be computed
     VLD_THRESH: 0.0
+    # Smoother (interpolation method) applied to raw NMEP probability values
     METHOD: 'GAUSSIAN'
-    # Definitions for gaussian smoother applied to raw NMEP probability values
+    # No effect unless METHOD = GAUSSIAN
     GAUSSIAN_DX: 81.27
     GAUSSIAN_RADIUS: 120
 
@@ -1629,7 +1631,8 @@ ensemblestat:
 vcast:
   # Settings for VCasT plotting/aggregation tasks. Each plot type is its own subsection; add future
   # VCasT plot types as sibling subsections here. VCasT is installed in its own conda environment
-  # (see vcast_environment.yml); run scripts invoke it via 'conda run -n vcast'.
+  # (see vcast_environment.yml), which jobs/VCAST.sh activates with setup_conda.sh after generating
+  # the VCasT YAMLs.
   reliability:
     # For each grid field group, VCasT aggregates the GridStat_ensprob PCT stats across all cycles
     # and draws one reliability diagram per forecast variable.
