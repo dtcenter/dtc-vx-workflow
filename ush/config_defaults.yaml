@@ -542,6 +542,10 @@ ensemble:
     # https://metplus.readthedocs.io/projects/met/en/develop/Users_Guide/gen-ens-prod.html
     # Turns on EAS calculations, Sets GEN_ENS_PROD_ENSEMBLE_FLAG_EAS in GenEnsProd
     FLAG_EAS: True
+    # Also write, for each EAS field, the EAS width used at each point (sets
+    # GEN_ENS_PROD_ENSEMBLE_FLAG_EAS_WIDTH in GenEnsProd).  Only used if FLAG_EAS is true.
+    # Off by default because it adds a lot of output.
+    FLAG_EAS_WIDTH: false
     # The following settings all end up in the GenEnsProd conf file, prepended with "GEN_ENS_PROD_EAS_PROB_"
     # A list of candidate widths (in number of gridpoints) in increasing order
     WIDTH: '[ 3, 5, 7, 9, 11, 13, 15 ]'

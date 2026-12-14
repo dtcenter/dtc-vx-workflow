@@ -223,6 +223,12 @@ def genensprod_or_ensemblestat(
                 if eascfg["FLAG_EAS"]:
                     method_flags+="GEN_ENS_PROD_ENSEMBLE_FLAG_EAS = TRUE\n"
                 continue
+            # Whether to also write the EAS width used at each point (an ensemble_flag setting,
+            # not an eas_prob one, so it does not get the EAS_PROB_ prefix below).
+            if flag == "FLAG_EAS_WIDTH":
+                eas_width_flag = "TRUE" if eascfg["FLAG_EAS_WIDTH"] else "FALSE"
+                method_flags+=f"GEN_ENS_PROD_ENSEMBLE_FLAG_EAS_WIDTH = {eas_width_flag}\n"
+                continue
             method_flags+=f"GEN_ENS_PROD_EAS_PROB_{flag} = {eascfg[flag]}\n"
         method_flags+="\n"
 
