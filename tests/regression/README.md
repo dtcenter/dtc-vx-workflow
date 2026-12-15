@@ -279,10 +279,11 @@ Every comment on a PR emails everyone subscribed to it, which includes everyone 
 |-------|---------|
 | `RT pending` | a test of the PR is queued |
 | `RT running` | a test of the PR is running, being diffed, or waiting for its results to be posted |
+| `RT passed` | the PR's latest test passed: every experiment completed and the output matches the baseline. Removed when commits are pushed to the PR after the test |
 | `RT diffs` | every experiment in the PR's latest test completed, but some of the output differs from the baseline (see below) |
 | `RT error` | the PR's latest test failed: an experiment didn't complete, the diff couldn't be done or found a problem, or the tests couldn't be started (e.g. merge conflicts) |
 
-The labels are worked out from the queue on disk on every call, so a label changed by hand, or a failed attempt to change one, is put right on the next call. `RT diffs` and `RT error` stay until the PR is labeled `run_RT` again; a skipped or cancelled request leaves them as they are. Create the four labels in the repository (**Issues > Labels > New label**) before the first run; otherwise GitHub creates them with a random color and no description.
+The labels are worked out from the queue on disk on every call, so a label changed by hand, or a failed attempt to change one, is put right on the next call. `RT diffs` and `RT error` stay until the PR is labeled `run_RT` again; a skipped or cancelled request leaves them as they are. Create the five labels in the repository (**Issues > Labels > New label**) before the first run; otherwise GitHub creates them with a random color and no description.
 
 **Differences from the baseline are not errors.** Many PRs are meant to change the output, so a test whose experiments all completed, but whose output differs from the baseline, is reported as DIFFERS with the `RT diffs` label, and the results comment lists the tests that differ. Reviewers check that these are the differences the PR intends. Differences count as such when files differ, or when a test or date is in only one of the two outputs (e.g. a test added by the PR). Nothing waits on them: once the PR is merged, the baseline is rebuilt from develop as usual, and later PRs are compared to the new output. Real problems still get `RT error`: a failed experiment, a diff that couldn't be done, or a test in neither output.
 

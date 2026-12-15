@@ -78,14 +78,15 @@ PENDING_LABEL = "RT pending"
 RUNNING_LABEL = "RT running"
 ERROR_LABEL = "RT error"
 DIFF_LABEL = "RT diffs"
-STATUS_LABELS = (PENDING_LABEL, RUNNING_LABEL, ERROR_LABEL, DIFF_LABEL)
+PASSED_LABEL = "RT passed"
+STATUS_LABELS = (PENDING_LABEL, RUNNING_LABEL, ERROR_LABEL, DIFF_LABEL, PASSED_LABEL)
 # test states in which a request counts as running (see test_state)
 RUNNING_STATES = ("LAUNCHED", "DIFF_PENDING", "DIFFING", "REPORTING")
 # Final statuses (in result.json) of requests whose tests ran or were meant to, with the label
 # each gives the PR; skipped and cancelled requests leave the earlier result standing.
 # DIFFERS: everything ran, but the output differs from the baseline, which a PR may well intend;
 # FAILED and LAUNCH_FAILED: something went wrong, and needs looking into.
-OUTCOME_LABELS = {"PASSED": None, "DIFFERS": DIFF_LABEL, "FAILED": ERROR_LABEL, "LAUNCH_FAILED": ERROR_LABEL}
+OUTCOME_LABELS = {"PASSED": PASSED_LABEL, "DIFFERS": DIFF_LABEL, "FAILED": ERROR_LABEL, "LAUNCH_FAILED": ERROR_LABEL}
 # run_diff.py statuses that are differences in the output, rather than signs of a problem: changed
 # files, and tests or dates present in only one of the two outputs (e.g. a test added by the PR)
 DIFFERENCE_STATUSES = ("FAILED (diffs found)", "FAILED (not in baseline)", "FAILED (not in baseline output)",
@@ -730,10 +731,12 @@ def same_tree(clone: Path, merge_sha, develop_sha: str) -> bool:
 def sync_labels(args, github, pr_root: Path):
     """Set the status labels from the queue on disk: a PR has the pending label if it has a
     queued request, and the running label if it has one in progress. Otherwise, it has the label
-    for the outcome of its latest test, if any (see OUTCOME_LABELS). Working the labels out
+    for the outcome of its latest test, if any (see OUTCOME_LABELS); the passed label only while
+    that test was of the PR's current head, since a pass says nothing about later commits. Working
+    the labels out
     from the queue each time (rather than adding and removing them step by step) puts them right
     again after a failed call or a change by hand. Failures are reported but don't stop anything."""
-    wanted, outcome, unknown = {}, {}, set()
+    wanted, outcome, outcome_head, unknown = {}, {}, {}, set()
     for test_dir in all_tests(pr_root):  # oldest first, so the latest outcome wins
         number = read_info(test_dir)["pr"]
         labels = wanted.setdefault(number, set())
@@ -747,6 +750,7 @@ def sync_labels(args, github, pr_root: Path):
                 status = read_result(test_dir)
                 if status in OUTCOME_LABELS:
                     outcome[number] = status
+                    outcome_head[number] = read_info(test_dir)["head_sha"]
         except Exception as e:
             # a damaged request (reported by process_active_tests): leave this PR's labels alone
             logging.info(f"Not updating the labels of PR #{number}: can't read {test_dir}: {e!r}")
@@ -754,8 +758,19 @@ def sync_labels(args, github, pr_root: Path):
     for number in unknown:
         wanted.pop(number)
     for number, labels in wanted.items():
-        if not labels and OUTCOME_LABELS.get(outcome.get(number)):
-            labels.add(OUTCOME_LABELS[outcome[number]])
+        status = outcome.get(number)
+        if labels or not OUTCOME_LABELS.get(status):
+            continue
+        if status == "PASSED":
+            try:
+                head = github.get(f"/repos/{WORKFLOW_REPO}/pulls/{number}")["head"]["sha"]
+            except Exception as e:
+                logging.info(f"Not updating the labels of PR #{number}: can't read its head: {e!r}")
+                unknown.add(number)
+                continue
+            if head != outcome_head[number]:
+                continue  # commits were pushed after the test that passed
+        labels.add(OUTCOME_LABELS[status])
     try:
         # PRs closed while queued or running have their labels removed too
         have = {label: set(labeled_prs(github, label, state="all"))
