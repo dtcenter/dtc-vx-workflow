@@ -155,9 +155,21 @@ def load_config_for_setup(ushdir, default_config_path, user_config_path):
 
     return default_config
 
-def check_bad_settings(cfg):
+def check_for_obsolete_settings(cfg):
     # pylint: disable=too-many-statements
-    """Checks initial config for deprecated or incorrect settings"""
+    """Check the experiment config for obsolete settings, i.e. settings that have been renamed,
+    moved to another section, or removed.
+
+    Each obsolete setting found is reported with what to use instead, if anything.  All of them
+    are reported together, so that they can be fixed at once.
+
+    Args:
+        cfg (uwtools.api.config.YAMLConfig): The experiment config.
+
+    Raises:
+        KeyError: If the config contains obsolete settings.  The messages that describe them
+                  are logged before the exception is raised.
+    """
     logger = logging.getLogger(__name__)
 
     msg=''
@@ -204,8 +216,10 @@ def check_bad_settings(cfg):
                 msg+="gridstat settings have been moved to top-level `gridstat` section\n"
             if bad.get("pointstat"):
                 msg+="pointstat settings have been moved to top-level `pointstat` section\n"
-            else:
-                msg+="unknown key {bad}, see config_defaults.yaml for valid settings\n"
+            if unknown:=[key for key in bad if key not in ("gridstat", "pointstat")]:
+                msg+="verification_resources:execution:deterministic has unknown key(s) "
+                msg+=f"{unknown}\n"
+                msg+="see config_defaults.yaml for valid settings\n"
         if bad:=ex.get("ensemble"):
             if bad.get("genensprod"):
                 msg+="verification_resources:execution:ensemble contains invalid key `genensprod`\n"
@@ -215,12 +229,16 @@ def check_bad_settings(cfg):
                 msg+="These settings have been moved to top-level `ensemblestat` section\n"
             if bad.get("gridstat"):
                 msg+="verification_resources:execution:ensemble contains invalid key `gridstat`\n"
-                msg+="These settings have been moved to top-level `gridstat_ens` section\n"
+                msg+="These settings have been moved to top-level `gridstat_ensmean` and "
+                msg+="`gridstat_ensprob` sections\n"
             if bad.get("pointstat"):
                 msg+="verification_resources:execution:ensemble contains invalid key `pointstat`\n"
-                msg+="These settings have been moved to top-level `pointstat_ens` section\n"
-            else:
-                msg+="unknown key {bad}, see config_defaults.yaml for valid settings"
+                msg+="These settings have been moved to top-level `pointstat_ensmean` and "
+                msg+="`pointstat_ensprob` sections\n"
+            known_keys = ("genensprod", "ensemblestat", "gridstat", "pointstat")
+            if unknown:=[key for key in bad if key not in known_keys]:
+                msg+=f"verification_resources:execution:ensemble has unknown key(s) {unknown}\n"
+                msg+="see config_defaults.yaml for valid settings\n"
     if bt:=cfg.get("platform").get("BEST_TRACK"):
         msg+=f"Config file contains invalid key `platform: BEST_TRACK`:\n{bt}\n"
         msg+="The variable `BEST_TRACK` has been renamed to `BEST_TRACK_DIR`\n"
@@ -240,8 +258,6 @@ def check_bad_settings(cfg):
         logger.critical("The following problems with your config must be fixed:")
         logger.critical(msg)
         raise KeyError("Invalid key(s) found in config.yaml file; see above messages for details")
-
-    return cfg
 
 
 # Paths of the keys that check_for_unknown_keys() accepts in the user config,
@@ -312,6 +328,36 @@ def check_for_unknown_keys(user_config_path, default_config_path, machine_file):
                 ]
             )
         )
+
+
+def check_config_against_schema(expt_config, ushdir, stage):
+    """Validate the experiment config, without its ``rocoto`` section, against the schema in
+    ``experiment.jsonschema``.
+
+    If the config is not valid, the uwtools validate() function logs each error found (the
+    setting and why its value is not valid), and this function logs an error message and exits
+    with status 1.
+
+    Args:
+        expt_config (uwtools.api.config.YAMLConfig): The experiment config.
+        ushdir (str or Path): Path to the ``ush`` directory, which contains the schema file.
+        stage (str): When the validation is done (e.g. ``"before the settings are used"``),
+            included in the error message.
+    """
+    # Make a separate copy of the YAMLConfig object containing the experiment
+    # configuration so that it can be changed without affecting expt_config
+    # (since below, the rocoto: section is removed).
+    config_to_validate = get_yaml_config(config=expt_config.data)
+    # Remove the rocoto: section from the copy, because the schema does not
+    # cover it (uwtools checks it against its own Rocoto schema when it
+    # writes the workflow XML file).
+    del config_to_validate["rocoto"]
+    schema = Path(ushdir) / "experiment.jsonschema"
+    # Use uwtools's validate() function to validate the config against the
+    # schema.  Exit experiment generation if validation fails.
+    if not validate(schema_file=schema, config_data=config_to_validate):
+        logging.error(f"Experiment configuration is not valid against schema ({stage})")
+        sys.exit(1)
 
 
 def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
@@ -389,14 +435,21 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
             }
         )
 
-    # Check for invalid or deprecated settings
-    expt_config=check_bad_settings(expt_config)
+    # Check for settings that have been renamed, moved or removed.
+    check_for_obsolete_settings(expt_config)
 
-    # Check that every key in the user config is a workflow setting.  (This is
-    # done after check_bad_settings() so that settings that have been renamed
-    # or removed get the more specific messages printed there.)
+    # Check that every key in the user config is a workflow setting.  This is
+    # done after check_for_obsolete_settings() so that settings that have been
+    # renamed or removed get the more specific messages printed there.
     machine_file = Path(ushdir) / "machine" / f"{expt_config['user']['MACHINE'].lower()}.yaml"
     check_for_unknown_keys(user_config_fp, default_config_fp, machine_file)
+
+    # Validate the config against the schema before any of its settings are
+    # used, so that an invalid value (e.g. a quoted boolean such as "false",
+    # which Python treats as true) is reported here rather than causing a
+    # misleading error or wrong behavior later.  The config is validated
+    # again at the end of this function, after it has been modified.
+    check_config_against_schema(expt_config, ushdir, "before the settings are used")
 
     #
     # -----------------------------------------------------------------------
@@ -838,16 +891,6 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
         vx_field_groups_all_by_obtype[obtype] \
         = ["SFC", "UPA"] if obtype == vx_obtype_sfc_upa else []
 
-    # VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, since it is used as a
-    # condition in the METplus config templates, in which a string such as
-    # "false" would count as true.
-    include_sfcshp = vx_config["VX_GDAS_SFC_INCLUDE_SFCSHP"]
-    if not isinstance(include_sfcshp, bool):
-        raise ValueError(
-            "verification:VX_GDAS_SFC_INCLUDE_SFCSHP must be a boolean, i.e. "
-            f"true or false (without quotes), but it is set to {include_sfcshp!r} "
-            f"(type {type(include_sfcshp).__name__})")
-
     vx_metatasks_all_by_obtype["NDAS"] \
     = ["task_get_obs_ndas",
        "task_run_MET_Pb2nc_obs_NDAS",
@@ -878,7 +921,7 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     # tasks that are common to all observation types.
     vx_field_groups = vx_config["VX_FIELD_GROUPS"]
     if not vx_field_groups:
-        metatask = "metatask_check_post_output_all_mems"
+        metatask = "metatask_check_for_fcst_files_all_mems"
         rocoto_config["tasks"].pop(metatask)
 
     # If for a given obs type none of its field groups are specified for
@@ -980,27 +1023,6 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
             )
             logging.error(msg)
             raise ValueError(msg)
-
-    #
-    # -------------------------------------------------------------------
-    #
-    # Set dependencies for verification tasks that depend on post output
-    #
-    # -------------------------------------------------------------------
-    #
-    run_vx_check = rocoto_config["tasks"].get("metatask_check_post_output_all_mems")
-    if run_vx_check:
-        run_vx_check["task_check_post_output_mem#mem#"]["dependency"] = {
-            "or": {
-                "and": {
-                  "taskvalid": {"attrs": {"task": "run_fcst__mem#mem#"}},
-                  "taskdep": {"attrs": {"task": "run_fcst__mem#mem#"}},
-                },
-                "not": {
-                  "taskvalid": {"attrs": {"task": "run_fcst__mem#mem#"}},
-                },
-            },
-        }
 
     # remove the data key -- it's not needed beyond this point
     if "data" in expt_config:
@@ -1205,15 +1227,10 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     stormids = [str(x).zfill(2) for x in stormids]
 
     # -----------------------------------------------------------------------
-    # Check validity of parameters in one place, here in the end.
+    # Validate the experiment config against the schema again, now that it
+    # has been modified.
     # -----------------------------------------------------------------------
-    # Validate experiment config against schema
-    schema = Path(ushdir) / "experiment.jsonschema"
-    valid = validate(schema_file=schema, config_data=var_defns_cfg)
-
-    if not valid:
-        logging.error("Experiment configuration is not valid against schema")
-        sys.exit(1)
+    check_config_against_schema(expt_config, ushdir, "after the setup")
 
 
     return expt_config
