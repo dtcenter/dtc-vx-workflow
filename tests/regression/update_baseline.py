@@ -66,7 +66,11 @@ logging.addLevelName(NOTICE, "NOTICE")
 
 # Final message logged by monitor_jobs.py when every experiment has finished
 FINISHED_RE = re.compile(r"All \d+ experiments finished")
-# Lines of a WE2E monitor file: experiment names at column 0, experiment status indented 2 spaces
+# WE2E status files, which run_we2e_tests.py writes in the output directory and rewrites as the
+# experiments run. They were named WE2E_tests_<datetime>.yaml until PR #76 renamed them; the old
+# name can be dropped once no run being tested or used as a baseline predates that change.
+STATUS_FILE_GLOBS = ("WE2E_status_*.yaml", "WE2E_tests_*.yaml")
+# Lines of a WE2E status file: experiment names at column 0, experiment status indented 2 spaces
 EXPT_RE = re.compile(r"^([^\s#][^:]*):\s*$")
 EXPT_STATUS_RE = re.compile(r"^  status:\s*(\S+)")
 
@@ -163,7 +167,7 @@ def read_args() -> argparse.Namespace:
                         help="Passed to run_regression.py --procs (default: 1)")
     parser.add_argument("--conda_loc", help="Passed to run_regression.py --conda_loc")
     parser.add_argument("--stall_hours", type=float, default=4.0,
-                        help="Give up on a run whose log and monitor files have not changed for this"
+                        help="Give up on a run whose log and status files have not changed for this"
                              " many hours (default: 4)")
     parser.add_argument("--timeout_hours", type=float, default=24.0,
                         help="Give up on a run that has not finished this many hours after it was"
@@ -422,16 +426,17 @@ def evaluate_run(output_dir: Path, launched: str, stall_hours: float, timeout_ho
     """Return (status, detail) for a test run, where status is RUNNING, PASSED, FAILED, STALLED
     or TIMED_OUT."""
     log_file = output_dir / "log.run_WE2E_tests"
-    monitor_files = sorted(output_dir.glob("WE2E_tests_*.yaml"), key=lambda f: f.stat().st_mtime)
+    status_files = sorted((f for pattern in STATUS_FILE_GLOBS for f in output_dir.glob(pattern)),
+                          key=lambda f: f.stat().st_mtime)
 
     finished = log_file.is_file() and FINISHED_RE.search(tail(log_file))
     if finished:
-        if not monitor_files:
-            return "FAILED", "no WE2E_tests_*.yaml monitor file found"
-        statuses = read_expt_statuses(monitor_files[-1])
+        if not status_files:
+            return "FAILED", f"no WE2E status file ({' or '.join(STATUS_FILE_GLOBS)}) found"
+        statuses = read_expt_statuses(status_files[-1])
         bad = sorted(f"{expt} ({status})" for expt, status in statuses.items() if status != "COMPLETE")
         if not statuses:
-            return "FAILED", f"no experiments found in {monitor_files[-1].name}"
+            return "FAILED", f"no experiments found in {status_files[-1].name}"
         if bad:
             return "FAILED", f"{len(bad)} of {len(statuses)} experiments did not complete: {', '.join(bad)}"
         return "PASSED", f"All {len(statuses)} experiments completed."
@@ -448,16 +453,16 @@ def evaluate_run(output_dir: Path, launched: str, stall_hours: float, timeout_ho
     if hours_running > timeout_hours:
         return "TIMED_OUT", f"not finished {hours_running:.1f} hours after launch"
 
-    # run_we2e_tests.py rewrites the monitor file on every pass, so if nothing has been written
+    # run_we2e_tests.py rewrites the status file on every pass, so if nothing has been written
     # for a long time the script has probably died (e.g. the login node was rebooted)
-    activity = [f for f in [log_file, output_dir / "nohup.out", *monitor_files] if f.is_file()]
+    activity = [f for f in [log_file, output_dir / "nohup.out", *status_files] if f.is_file()]
     last_write = max((f.stat().st_mtime for f in activity), default=0)
     if last_write:
         hours_quiet = (now - last_write) / 3600
     else:
         hours_quiet = hours_running
     if hours_quiet > stall_hours:
-        return "STALLED", (f"no log or monitor file updates for {hours_quiet:.1f} hours;"
+        return "STALLED", (f"no log or status file updates for {hours_quiet:.1f} hours;"
                            f" check {output_dir / 'nohup.out'}")
 
     return "RUNNING", f"({hours_running:.1f} hours since launch)"
@@ -572,12 +577,12 @@ def list_old(regression_dir: Path, state: dict):
     print(f"The baseline itself is {link.resolve() if link.is_symlink() else 'not set'}.")
 
 
-def read_expt_statuses(monitor_file: Path) -> dict:
-    """Read the status of each experiment from a WE2E monitor file. A line-based reader is used
+def read_expt_statuses(status_file: Path) -> dict:
+    """Read the status of each experiment from a WE2E status file. A line-based reader is used
     instead of a YAML parser so this script needs nothing beyond the standard library."""
     statuses = {}
     expt = None
-    for line in monitor_file.read_text().splitlines():
+    for line in status_file.read_text().splitlines():
         match = EXPT_RE.match(line)
         if match:
             expt = match.group(1)

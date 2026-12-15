@@ -267,7 +267,7 @@ def read_args() -> argparse.Namespace:
                         help="File holding the GitHub token, readable only by you; used when the"
                              f" GITHUB_TOKEN environment variable is not set (default: {DEFAULT_TOKEN_FILE})")
     parser.add_argument("--stall_hours", type=float, default=4.0,
-                        help="Give up on a run whose log and monitor files have not changed for this"
+                        help="Give up on a run whose log and status files have not changed for this"
                              " many hours (default: 4)")
     parser.add_argument("--timeout_hours", type=float, default=24.0,
                         help="Give up on a run that has not finished this many hours after it was"
