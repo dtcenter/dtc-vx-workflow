@@ -115,7 +115,10 @@ if [ "$USE_SYSTEM_CONDA" = false ] ; then
   fi
 fi
 
-conda activate
+if ! conda activate ; then
+  echo "ERROR: Could not activate the base conda environment" >&2
+  return 1
+fi
 
 # If the environment name argument is vx_diff or vx_docs, create that
 # environment; otherwise create vx_workflow.
@@ -128,10 +131,24 @@ else
   ENV_NAME=vx_workflow
 fi
 
-if ! conda env list 2>/dev/null | grep -q "^${ENV_NAME}\s" ; then
+# Tell a failure of conda itself apart from a missing environment: only create the environment if
+# conda works and says it isn't there. Otherwise a passing problem (e.g. with the filesystem) in a
+# batch task would start building an environment that other tasks are using.
+if ! CONDA_ENV_LIST=$(conda env list 2>&1) ; then
+  echo "ERROR: 'conda env list' failed, so can't tell whether the ${ENV_NAME} environment exists:" >&2
+  echo "${CONDA_ENV_LIST}" >&2
+  unset CONDA_ENV_LIST
+  return 1
+fi
+if ! grep -q "^${ENV_NAME}\s" <<< "${CONDA_ENV_LIST}" ; then
+  unset CONDA_ENV_LIST
   echo "Creating ${ENV_NAME} environment..."
-  mamba env create -n ${ENV_NAME} --file "${ENV_YAML}" --quiet
+  if ! mamba env create -n ${ENV_NAME} --file "${ENV_YAML}" --quiet ; then
+    echo "ERROR: Could not create the ${ENV_NAME} environment" >&2
+    return 1
+  fi
 else
+  unset CONDA_ENV_LIST
   if [ "${NON_INTERACTIVE}" = true ] ; then
     REPLY="n"
   else
