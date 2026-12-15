@@ -1,6 +1,7 @@
 conda/
 sorc/*/
-tests/WE2E/WE2E_tests_*.yaml
+tests/WE2E/WE2E_status_*.yaml
+tests/WE2E/.WE2E_status_*.yaml.tmp
 tests/WE2E/*.txt
 tests/WE2E/*.log
 tests/WE2E/log.*

@@ -65,7 +65,7 @@ def read_args() -> argparse.Namespace:
                              " the PR starts with this SHA")
     parser.add_argument("--clone_https", action="store_true",
                         help="Clone and fetch via https instead of ssh (also switches an existing clone to https)")
-    parser.add_argument("-t", "--tests", type=str, nargs="*",default=["all"],
+    parser.add_argument("-t", "--tests", type=str, nargs="+",default=["all"],
                         help="Defines tests to run (default: all)."
                              " Matches format expected by run_we2e_tests.py script.")
     parser.add_argument("-p", "--procs", type=int, default=1,
