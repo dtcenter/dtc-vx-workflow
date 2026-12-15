@@ -11,11 +11,14 @@ All conda packages needed to run the workflow must be loaded for unit tests to p
 #pylint: disable=invalid-name
 
 import glob
+import importlib
+import itertools
 import os
 import shutil
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import jinja2
 from uwtools.api.config import get_yaml_config
@@ -48,33 +51,89 @@ class Testing(unittest.TestCase):
         self.assertEqual(("lsm_ruc",), match)
 
     def test_handle_preexisting_path(self):
-        """ Test that when an existing directory should be renamed, it
-        still exists and that a new directory is made"""
+        """ Test handle_preexisting_path() when the preexisting path is a real
+        (non-symlink) directory or file.
 
-        with tempfile.TemporaryDirectory(
-            dir=os.path.abspath("."),
-            prefix="preexist_space",
-            ) as tmp_dir:
+        Each method ("delete", "rename", "quit") is tested both for a
+        directory and for a file, each combination in its own subtest and
+        temporary directory.  In each case, the preexisting path is named
+        "existing".  If it is a directory, a file named "file" containing
+        the string "contents" is created inside it; if it is a file, it
+        contains the string "contents" itself.  After calling
+        handle_preexisting_path() on it, the test checks that:
+          * "quit" raises FileExistsError and leaves the path and its
+            contents unchanged;
+          * "delete" removes the path and leaves nothing else behind;
+          * "rename" renames the path to existing_old_<date>, with its
+            contents unchanged, and leaves nothing at the original path.
+        """
 
-            # Given a preexisting directory, move it and test that they both
-            # exist.
-            existing_dir = os.path.join(tmp_dir, "dir")
-            os.makedirs(existing_dir)
-            util.handle_preexisting_path(existing_dir, "rename")
-            dirs = glob.glob(f"{existing_dir}_*")
-            self.assertEqual(len(dirs), 1)
+        for method, is_dir in itertools.product(
+                ("delete", "rename", "quit"), (True, False)):
+            with (self.subTest(method=method, is_dir=is_dir),
+                  tempfile.TemporaryDirectory(dir=os.path.abspath("."),
+                                              prefix="preexist_space") as tmp_dir):
+
+                existing = Path(tmp_dir, "existing")
+                if is_dir:
+                    existing.mkdir()
+                    Path(existing, "file").write_text("contents", encoding="utf-8")
+                else:
+                    existing.write_text("contents", encoding="utf-8")
+
+                # Each branch below calls handle_preexisting_path(), checks
+                # what is left in tmp_dir, and sets "remaining" to the path
+                # that should still exist afterwards, whose contents are then
+                # checked below (None if nothing should be left).
+                if method == "quit":
+                    with self.assertRaises(FileExistsError):
+                        util.handle_preexisting_path(existing, method)
+                    # Nothing was changed: the path is the only entry in
+                    # tmp_dir.
+                    self.assertEqual(os.listdir(tmp_dir), ["existing"])
+                    remaining = existing
+                elif method == "delete":
+                    util.handle_preexisting_path(existing, method)
+                    # Nothing is left: neither the path nor e.g. a renamed
+                    # copy of it.
+                    self.assertEqual(os.listdir(tmp_dir), [])
+                    remaining = None
+                else:
+                    # The method is "rename".
+                    util.handle_preexisting_path(existing, method)
+                    # Nothing is left at the original path, and the renamed
+                    # path is the only entry in tmp_dir.
+                    self.assertFalse(existing.exists())
+                    entries = os.listdir(tmp_dir)
+                    self.assertEqual(len(entries), 1)
+                    self.assertTrue(entries[0].startswith("existing_old_"))
+                    remaining = Path(tmp_dir, entries[0])
+
+                # Check that the path that should still exist (the original
+                # one for "quit", the renamed one for "rename") still has its
+                # original contents.
+                if remaining is not None:
+                    if is_dir:
+                        self.assertTrue(remaining.is_dir())
+                        self.assertEqual(os.listdir(remaining), ["file"])
+                        self.assertEqual(
+                            Path(remaining, "file").read_text(encoding="utf-8"),
+                            "contents")
+                    else:
+                        self.assertTrue(remaining.is_file())
+                        self.assertEqual(
+                            remaining.read_text(encoding="utf-8"), "contents")
 
     def test_handle_preexisting_path_invalid_method(self):
         """ Test that an invalid method, e.g. the removed "reuse", raises a
         ValueError and leaves an existing directory untouched"""
 
         # Make a scratch directory that is deleted, with its contents, when
-        # the "with" block ends, even if the test fails.  As in the rename
-        # test above, it goes in the current directory (the top-level
-        # directory of the repo, when the tests are run as the docstring at
-        # the top of this file says), and its name starts with
-        # "preexist_space" followed by random characters.  Its path is saved
-        # in tmp_dir as a string.
+        # the "with" block ends, even if the test fails.  As in the test
+        # above, it goes in the current directory (the top-level directory of
+        # the repo, when the tests are run as the docstring at the top of this
+        # file says), and its name starts with "preexist_space" followed by
+        # random characters.  Its path is saved in tmp_dir as a string.
         with tempfile.TemporaryDirectory(
             dir=os.path.abspath("."),
             prefix="preexist_space",
@@ -107,6 +166,159 @@ class Testing(unittest.TestCase):
                     # renamed or copied.  This check is outside the
                     # assertRaisesRegex block because the exception ends it.
                     self.assertEqual(os.listdir(tmp_dir), ["dir"])
+
+    def test_handle_preexisting_path_helpers_check_path(self):
+        """ Test that the private helpers of handle_preexisting_path() raise
+        a ValueError, and change nothing, when given the wrong kind of path:
+        _handle_symlink() for anything that is not a symbolic link, and
+        _handle_real_path() for a symbolic link or a path that doesn't
+        exist"""
+
+        # The helpers are not exported by the python_utils package, so get
+        # them from the module itself.  python_utils.handle_preexisting_path
+        # is the function (imported in python_utils/__init__.py), not the
+        # module, so the module is looked up by its full name.
+        module = importlib.import_module("python_utils.handle_preexisting_path")
+
+        with tempfile.TemporaryDirectory(dir=os.path.abspath("."),
+                                         prefix="preexist_helpers_space") as tmp_dir:
+            real_dir = Path(tmp_dir, "real_dir")
+            real_dir.mkdir()
+            real_file = Path(tmp_dir, "real_file")
+            real_file.write_text("contents", encoding="utf-8")
+            link = Path(tmp_dir, "link")
+            link.symlink_to(real_dir.name)
+            broken_link = Path(tmp_dir, "broken_link")
+            broken_link.symlink_to("no_such_target")
+            missing = Path(tmp_dir, "missing")
+
+            # This test is about the private helpers, so it accesses them
+            # directly, which pylint would otherwise warn about.
+            # pylint: disable=protected-access
+            cases = [(module._handle_symlink, p)
+                     for p in (real_dir, real_file, missing)]
+            cases += [(module._handle_real_path, p)
+                      for p in (link, broken_link, missing)]
+            # pylint: enable=protected-access
+            for func, path in cases:
+                for method in ("delete", "rename", "quit"):
+                    with self.subTest(func=func.__name__, path=path.name,
+                                      method=method):
+                        with self.assertRaises(ValueError):
+                            func(path, method)
+                        # Nothing in tmp_dir was changed.
+                        self.assertEqual(
+                            sorted(os.listdir(tmp_dir)),
+                            ["broken_link", "link", "real_dir", "real_file"])
+
+    def test_handle_preexisting_path_on_symlink(self):
+        """ Test handle_preexisting_path() when the preexisting path is a
+        symbolic link: each method must be applied to the link itself, never
+        to its target.
+
+        Each method ("delete", "rename", "quit") is tested both for a link to
+        an existing directory and for a broken link, each combination in
+        its own subtest and temporary directory.  In each case, a relative
+        link named "link" is created, pointing to "target_dir".  For a link
+        to an existing directory, target_dir is created, and a file named
+        "file" containing the string "contents" is created inside
+        target_dir; for a broken link, target_dir is not created.  After
+        calling handle_preexisting_path() on the link, the test checks that:
+          * "quit" raises FileExistsError and leaves the link in place;
+          * "delete" removes the link (and leaves no renamed link);
+          * "rename" renames the link to link_old_<date>, as a symlink that
+            still contains exactly the relative path "target_dir" (i.e. it
+            was renamed as is);
+          * for all methods, target_dir and its file are unchanged (for a link
+            to an existing directory), and no real (non-symlink) file or
+            directory was created, e.g. a copy of the target.
+        """
+
+        # itertools.product() gives all the combinations of its arguments
+        # (just as two nested for-loops over them would).
+        for method, broken in itertools.product(
+                ("delete", "rename", "quit"), (False, True)):
+            # The "with" statement enters two context managers (objects that
+            # do some setup when a with-block starts and the corresponding
+            # cleanup when it ends, whether or not an exception occurs):
+            #
+            # * self.subTest() labels any failure in the block with the
+            #   values of "method" and "broken", and lets the loop continue
+            #   with the next combination after a failure.
+            #
+            # * tempfile.TemporaryDirectory() creates a new, empty directory,
+            #   whose path is assigned to tmp_dir, and deletes it (along with
+            #   everything in it) at the end of the block.
+            with (self.subTest(method=method, broken=broken),
+                  tempfile.TemporaryDirectory(dir=os.path.abspath("."),
+                                              prefix="preexist_link_space") as tmp_dir):
+
+                # This only sets the paths; the target directory and the link
+                # themselves are created below.
+                target = Path(tmp_dir, "target_dir")
+                link = Path(tmp_dir, "link")
+                if not broken:
+                    target.mkdir()
+                    Path(target, "file").write_text("contents", encoding="utf-8")
+                # The link is relative, since target.name is only the last
+                # part of the target's path ("target_dir"), which is resolved
+                # relative to the directory containing the link.
+                link.symlink_to(target.name)
+
+                if method == "quit":
+                    # assertRaises() checks that the code in the "with" block
+                    # below raises the specified exception.
+                    with self.assertRaises(FileExistsError):
+                        util.handle_preexisting_path(link, method)
+                    # Check that the symlink still exists.
+                    self.assertTrue(link.is_symlink())
+                else:
+                    util.handle_preexisting_path(link, method)
+                    # Check that nothing at all is left at the path "link":
+                    # both methods ("delete" and "rename") should remove the
+                    # link from that path, and handle_preexisting_path()
+                    # doesn't create anything in its place (the new experiment
+                    # directory is created later, by setup.py).  The two calls
+                    # cover the two ways something could still be there:
+                    #
+                    # * is_symlink() is True if a link is still at that path,
+                    #   whether broken or not.  It is the only way to catch a
+                    #   leftover broken link, since exists() is False for one.
+                    #
+                    # * exists() is True if a real file or directory is at
+                    #   that path, e.g. if a bug replaced the link with a copy
+                    #   of its target.  is_symlink() would be False for that.
+                    #
+                    # assertFalse(A or B) passes only if both A and B are
+                    # False, so either check alone would miss one of the cases.
+                    self.assertFalse(link.is_symlink() or link.exists())
+                    renamed = glob.glob(f"{link}_old_*")
+                    if method == "delete":
+                        self.assertEqual(len(renamed), 0)
+                    else:
+                        # There is exactly one item in renamed.
+                        self.assertEqual(len(renamed), 1)
+                        # That item is still a symlink.
+                        self.assertTrue(Path(renamed[0]).is_symlink())
+                        # The renamed link points to the original target.
+                        # os.readlink() returns the path stored in the link,
+                        # without resolving it.
+                        self.assertEqual(os.readlink(renamed[0]), target.name)
+
+                if not broken:
+                    # The target directory the link pointed to still contains
+                    # the file, and the file has its original contents.
+                    self.assertEqual(os.listdir(target), ["file"])
+                    self.assertEqual(
+                        Path(target, "file").read_text(encoding="utf-8"), "contents")
+
+                # For every case, the only real (non-symlink) entry in tmp_dir
+                # should be target_dir, if it originally existed (i.e. broken
+                # was False).  The link (or the renamed link) is not counted,
+                # since is_symlink() is True for it.
+                self.assertEqual(
+                    len([d for d in Path(tmp_dir).iterdir() if not d.is_symlink()]),
+                    0 if broken else 1)
 
     def test_check_var_valid_value(self):
         """ Test that a string is available in a given list. """
@@ -185,11 +397,11 @@ class Testing(unittest.TestCase):
             "regional_workflow", util.get_ini_value(cfg, "regional_workflow", "repo_url")
         )
 
-    def test_parse_test_list_get_test_name(self):
+    def test_parse_we2e_test_list_get_we2e_test_name_from_config_path(self):
         """ Test extraction of WE2E test names from a list of file names.
             Some of the file names in the list have the expected form for
             a WE2E test configuration file (i.e. config.<test_name>.yaml)
-            while others do not.  In the latter case, get_test_name() should
+            while others do not.  In the latter case, get_we2e_test_name_from_config_path() should
             return None."""
         test_cases = [
             ("config.MET_verification.yaml", "MET_verification"),
@@ -203,135 +415,166 @@ class Testing(unittest.TestCase):
         ]
         for filename, expected in test_cases:
             with self.subTest(filename=filename):
-                self.assertEqual(util.get_test_name(filename), expected)
+                self.assertEqual(util.get_we2e_test_name_from_config_path(filename), expected)
 
-    def test_parse_test_list_get_tests_to_run(self):
-        """ Test parsing of different --tests arguments formats """
-        # get all existing tests from tests/WE2E/test_configs directory
-        test_configs_dir = Path(self.ushdir).parent / "tests" / "WE2E" / "test_configs"
-        test_categories = [f.name for f in os.scandir(test_configs_dir) if f.is_dir()]
-        we2e_tests = {}
-        for test_category in test_categories:
-            we2e_tests[test_category] = []
-            # Keep the test names of the items in the test category directory that
-            # are test configuration files.  get_test_name() returns None for items
-            # not named config.<test_name>.yaml (e.g. backups), and is_file() is
-            # False for e.g. subdirectories (but True for symbolic links to files).
-            for f in os.scandir(os.path.join(test_configs_dir, test_category)):
-                test_name = util.get_test_name(f.name)
-                if test_name and f.is_file():
-                    we2e_tests[test_category].append(test_name)
+    def test_parse_we2e_test_list_get_we2e_tests_to_run_from_tests_arg(self):
+        """ Test parsing of different --tests arguments formats.  The tests
+            are run on a temporary test_configs directory with its own test
+            configuration files, so that they do not depend on the WE2E tests
+            in the repository. """
 
-        total_test_num = sum(len(tests) for tests in we2e_tests.values())
-        all_tests = [item for tests in we2e_tests.values() for item in tests]
+        with tempfile.TemporaryDirectory(prefix="parse_we2e_test_list_space") as tmp_dir:
+            tmp_we2e_tests_dir = Path(tmp_dir)
+            test_configs_dir = tmp_we2e_tests_dir / "test_configs"
+            categ_a = test_configs_dir / "catA"
+            categ_b = test_configs_dir / "catB"
+            categ_a.mkdir(parents=True)
+            categ_b.mkdir()
+            # Test configuration files (the contents don't matter here)
+            for config_path in (categ_a / "config.a1.yaml", categ_a / "config.a2.yaml",
+                                categ_b / "config.b1.yaml"):
+                config_path.write_text("")
+            # Items that are not test configuration files
+            (categ_a / "config.a1.yaml.old01").write_text("")
+            (categ_a / "README.md").write_text("")
+            (categ_a / "config.notatest.yaml").mkdir()
 
-        # sub tests to run to test different values for --tests argument and their expected results
-        # each test contains:
-        # * name of the test to identify it if it fails
-        # * list of arguments to pass to the --tests argument
-        # * expected number of tests that were found
-        # * exception that is expected to be raised (set to None if no exception is expected)
-        # Note: number of expected tests for tests that raise exceptions are set to the expected
-        #  number of valid tests found if logic is revised to ignore/warn instead of error when a
-        #  bad value is provided, enhanced to support multiple test categories or categories in
-        #  file list files, etc. These tests are noted with "(not supported)" in the name.
+            all_test_names = ["a1", "a2", "b1"]
 
-        test_cases = [
-            (
-                "all",
-               ["all"],
-               total_test_num, None
-            ),
-            (
-                "single test",
-                 ["MET_verification_winter_wx"],
-                 1, None
-            ),
-            (
-                "single test invalid",
-                 ["pizza"],
-                 0, FileNotFoundError
-            ),
-            (
-                "single test file name (not supported)",
-                 ["config.MET_verification_winter_wx.yaml"],
-                 1, FileNotFoundError
-            ),
-            (
-                "multiple tests",
-                 ["MET_verification_winter_wx", "vx-det_multicyc_fcst-overlap_ncep-hrrr"],
-                 2, None
-            ),
-            (
-                "all tests listed out",
-                 all_tests,
-                 total_test_num, None
-            ),
-            (
-                "multiple tests one invalid",
-                 ["MET_verification_winter_wx", "pudding"],
-                 1, FileNotFoundError
-            ),
-            (
-                "subdirectory invalid",
-                 ["olives"],
-                 0, FileNotFoundError
-            ),
-            (
-                "2 subdirectories (not supported)",
-                 ["deterministic", "ensemble"],
-                 len(we2e_tests["deterministic"] + we2e_tests["ensemble"]), FileNotFoundError
-            ),
-        ]
+            # Each test case contains:
+            # * name of the test case, to identify it if it fails
+            # * list of arguments to pass to the --tests argument
+            # * expected (sorted) list of the names of the tests to run
+            # * exception that is expected to be raised (None if no exception
+            #   is expected; the expected results are then not checked)
+            test_cases = [
+                ("all", ["all"],
+                 ["a1", "a2", "b1"], None),
+                ("single test", ["a1"],
+                 ["a1"], None),
+                ("multiple tests", ["a1", "b1"],
+                 ["a1", "b1"], None),
+                ("duplicate test", ["a1", "a1"],
+                 ["a1"], None),
+                ("catA subdir", ["catA"],
+                 ["a1", "a2"], None),
+                ("catB subdir", ["catB"],
+                 ["b1"], None),
+                ("all tests listed out", all_test_names,
+                 ["a1", "a2", "b1"], None),
+                ("file path - all tests", [self.create_tmp_test_file(all_test_names)],
+                 ["a1", "a2", "b1"], None),
+                ("file path - blank and comment lines",
+                 [self.create_tmp_test_file(["b1", "", "# comment", "a2"])],
+                 ["a2", "b1"], None),
+                ("single test invalid", ["pizza"],
+                 None, FileNotFoundError),
+                ("single test file name (not supported)", ["config.a1.yaml"],
+                 None, FileNotFoundError),
+                ("multiple tests one invalid", ["a1", "pudding"],
+                 None, FileNotFoundError),
+                ("subdirectory invalid", ["olives"],
+                 None, FileNotFoundError),
+                ("non-test directory with a test-like name", ["notatest"],
+                 None, FileNotFoundError),
+                ("2 subdirectories (not supported)", ["catA", "catB"],
+                 None, FileNotFoundError),
+                ("file path - invalid test name",
+                 [self.create_tmp_test_file(["a1", "pizza"])],
+                 None, FileNotFoundError),
+                ("file path - category (not supported)",
+                 [self.create_tmp_test_file(["catA"])],
+                 None, FileNotFoundError),
+            ]
 
-        # add test cases for each subdirectory
-        # list of test names and temporary file containing list of test names
-        for test_cat, tests in we2e_tests.items():
-            test_cases.append((
-                f"{test_cat} subdir",
-                [test_cat],
-                len(tests), None
-            ))
-            test_cases.append((
-                f"file path - {test_cat} subdir",
-                [self.create_tmp_test_file(tests)],
-                len(tests), None
-            ))
+            # Point parse_we2e_test_list to the temporary test_configs
+            # directory created above, using mock.patch.object() from the
+            # unittest.mock module of the Python standard library.  This works
+            # as follows:
+            #
+            # * The module-level variables of parse_we2e_test_list.py (such as
+            #   REPO_WE2E_TESTS_DIR) are attributes of the module object
+            #   util.parse_we2e_test_list, i.e. entries in its dictionary
+            #   (util.parse_we2e_test_list.__dict__).
+            # * The functions in parse_we2e_test_list.py look up
+            #   REPO_WE2E_TESTS_DIR in that dictionary each time they use it
+            #   (not once, when they are defined), so changing the entry
+            #   changes what they see on their next call.
+            # * On entering the "with" block, mock.patch.object() saves the
+            #   current value of util.parse_we2e_test_list.REPO_WE2E_TESTS_DIR
+            #   and replaces it with tmp_we2e_tests_dir.  On leaving the
+            #   block, it restores the original value, also if the block is
+            #   left because of a failed assertion or an exception, so other
+            #   tests always see the original value.  In effect, it does the
+            #   following (with module = util.parse_we2e_test_list):
+            #
+            #     original = getattr(module, "REPO_WE2E_TESTS_DIR")
+            #     setattr(module, "REPO_WE2E_TESTS_DIR", tmp_we2e_tests_dir)
+            #     try:
+            #         ...  # the body of the "with" block
+            #     finally:
+            #         setattr(module, "REPO_WE2E_TESTS_DIR", original)
+            #
+            # This only works because parse_we2e_test_list.py reads
+            # REPO_WE2E_TESTS_DIR when its functions are called (e.g. in
+            # get_we2e_test_config_rel_paths() and
+            # _get_we2e_test_categ_names()), not only when the module is
+            # imported.  Also, the patch replaces the variable only in
+            # parse_we2e_test_list itself: a module that imported it with
+            # "from parse_we2e_test_list import REPO_WE2E_TESTS_DIR" would
+            # keep its own copy of the original value.
+            with mock.patch.object(util.parse_we2e_test_list, "REPO_WE2E_TESTS_DIR",
+                                   tmp_we2e_tests_dir):
+                # Test both options for the names_only argument; with
+                # names_only=False, get the names from the returned paths.
+                for names_only in (True, False):
+                    for name, inputs, expected, exception in test_cases:
+                        with self.subTest(msg=name, inputs=inputs, names_only=names_only):
+                            if exception:
+                                with self.assertRaises(exception):
+                                    util.get_we2e_tests_to_run_from_tests_arg(
+                                        inputs, names_only=names_only)
+                                # This "continue" will skip over the rest of the
+                                # "with self.subTest(...)" block and go on to
+                                # the next iteration of the for-loop
+                                # "for name, ... in test_cases:".
+                                continue
+                            results = util.get_we2e_tests_to_run_from_tests_arg(
+                                inputs, names_only=names_only)
+                            # With names_only=False, the results are paths.
+                            # Check that each one is a file in the temporary
+                            # test_configs tree (i.e. that the patch of
+                            # REPO_WE2E_TESTS_DIR took effect), then turn the
+                            # paths into test names for the comparison below.
+                            if not names_only:
+                                for config_abspath in results:
+                                    # Check that the absolute path of the config
+                                    # file starts with the temporary directory.
+                                    # This verifies that the patch of
+                                    # REPO_WE2E_TESTS_DIR by mock.patch.object()
+                                    # took effect.
+                                    self.assertTrue(
+                                        str(config_abspath).startswith(str(test_configs_dir)))
+                                    # Check that the path is that of an existing
+                                    # file (not, e.g., a directory).
+                                    self.assertTrue(Path(config_abspath).is_file())
+                                # Get the test names from the paths.
+                                results = [util.get_we2e_test_name_from_config_path(r)
+                                           for r in results]
+                            self.assertEqual(sorted(results), expected)
 
-        # name of file path using temporary files
-        test_cases.append((
-            "file path - all tests",
-            [self.create_tmp_test_file(all_tests)],
-            total_test_num, None
-        ))
-
-        # file path that contains an invalid test name
-        test_cases.append((
-            "file path - invalid test name",
-            [self.create_tmp_test_file(["MET_verification_winter_wx", "pizza"])],
-            1, FileNotFoundError
-        ))
-
-        # file path that contains a test category (not supported)
-        test_cases.append((
-            "file path - category (not supported)",
-            [self.create_tmp_test_file(["deterministic"])],
-            len(we2e_tests["deterministic"]), FileNotFoundError
-        ))
-
-        # test both options for names_only argument to get_tests_to_run function
-        for names_only in (True, False):
-            for name, inputs, expected, exception in test_cases:
-                with self.subTest(msg=name, inputs=inputs, expected=expected):
-                    if exception:
-                        with self.assertRaises(exception):
-                            util.get_tests_to_run(inputs, names_only=names_only)
-                    else:
-                        actual_results = util.get_tests_to_run(inputs, names_only=names_only)
-                        self.assertEqual(len(actual_results), expected)
-                        if not names_only:
-                            for result in actual_results:
-                                self.assertIn(str(test_configs_dir), str(result))
+    def test_parse_we2e_test_list_repo_tests(self):
+        """ Test that the list of all WE2E tests in the repository can be
+            obtained, and that each test in it has a configuration file.  (The
+            parsing of the --tests argument is tested more thoroughly in
+            test_parse_we2e_test_list_get_we2e_tests_to_run_from_tests_arg.) """
+        test_configs_dir = self.ushdir.parent / "tests" / "WE2E" / "test_configs"
+        config_abspaths = util.get_we2e_tests_to_run_from_tests_arg(["all"])
+        self.assertGreater(len(config_abspaths), 0)
+        for config_abspath in config_abspaths:
+            self.assertTrue(str(config_abspath).startswith(str(test_configs_dir)))
+            self.assertTrue(Path(config_abspath).is_file())
+            self.assertIsNotNone(util.get_we2e_test_name_from_config_path(config_abspath))
 
     def create_tmp_test_file(self, contents: list) -> str:
         """Helper to create a temporary file and automatically schedule its deletion."""

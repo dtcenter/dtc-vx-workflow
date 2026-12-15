@@ -105,7 +105,7 @@ The |topdir| structure follows the standards laid out in the :term:`NCEP` Centra
    ├── README.md
    ├── scripts/
    │   ├── ascii2nc_obs.sh*
-   │   ├── check_post_output.sh*
+   │   ├── check_for_fcst_files.py*
    │   ├── genensprod_or_ensemblestat.sh*
    │   ├── get_verif_obs.sh*
    │   ├── gridstat_or_pointstat_ensmean.sh*
@@ -126,8 +126,8 @@ The |topdir| structure follows the standards laid out in the :term:`NCEP` Centra
    │       │   └── verification/
    │       │       ├── config.<testname>.yaml
    │       ├── utils.py*
-   │       ├── WE2E_summary.py*
-   │       └── WE2E_tests.yaml
+   │       ├── WE2E_status.example.yaml
+   │       └── WE2E_summary.py*
    └── ush/
        ├── bash_utils/
        ├── check_python_version.py*

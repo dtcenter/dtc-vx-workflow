@@ -16,7 +16,8 @@ from regression_common import DEFAULT_REGRESSION_DIR, NOT_RUN
 USH_DIR = Path(__file__).absolute().parents[2] / "ush"
 sys.path.insert(0, str(USH_DIR))
 
-from python_utils.parse_test_list import get_tests_to_run, get_pretty_list
+from python_utils.misc import get_pretty_list
+from python_utils.parse_we2e_test_list import get_we2e_tests_to_run_from_tests_arg
 
 # class to store test results - status and any details regarding differences
 @dataclass
@@ -53,7 +54,7 @@ def main():
     from metplus.util import diff_util
     diff_util.SKIP_KEYWORDS = SKIP_KEYWORDS
 
-    tests_to_diff = get_tests_to_run(args.tests, names_only=True)
+    tests_to_diff = get_we2e_tests_to_run_from_tests_arg(args.tests, names_only=True)
 
     msg = (
         "Running diff tests"
@@ -188,7 +189,7 @@ def read_args() -> argparse.Namespace:
                         help="If set, log to the terminal (standard output) instead of a file")
     parser.add_argument("-d", "--debug", action="store_true",
                         help="Log information about files that were skipped or had no differences")
-    parser.add_argument("-t", "--tests", type=str, nargs="*",default=["all"],
+    parser.add_argument("-t", "--tests", type=str, nargs="+",default=["all"],
                         help="Defines tests to diff (default: all)."
                              " Matches format expected by run_we2e_tests.py script.")
     args = parser.parse_args()
