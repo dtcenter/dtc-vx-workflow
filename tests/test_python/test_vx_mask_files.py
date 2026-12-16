@@ -3,7 +3,8 @@ Unit tests for get_vx_mask_dirs(), get_vx_mask_grids_and_files(),
 get_vx_masks_for_mode(), find_all_files_for_single_vx_mask(),
 is_met_builtin_grid(), check_gen_vx_mask_works(),
 find_vx_mask_files_with_reserved_names() and check_vx_mask_settings() in
-python_utils/vx_mask_files.py, for rocoto_tasks_contain() in setup.py, and
+python_utils/vx_mask_files.py, for rocoto_tasks_contain() and
+unshare_rocoto_tasks() in setup.py, and
 checks of the mask files that come with the workflow in parm/metplus/vx_masks.
 
 To run them, issue the following command from the top-level directory:
@@ -16,6 +17,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
 from uwtools.api.config import get_yaml_config
 
 from python_utils import (
@@ -26,7 +28,7 @@ from python_utils.vx_mask_files import (
     find_all_files_for_single_vx_mask, find_vx_mask_files_with_reserved_names,
     get_vx_mask_dirs, is_met_builtin_grid
 )
-from setup import rocoto_tasks_contain
+from setup import rocoto_tasks_contain, unshare_rocoto_tasks
 
 TOP_DIR = Path(__file__).resolve().parents[2]
 
@@ -597,14 +599,67 @@ class TestRocotoTasksContain(unittest.TestCase):
         self.assertFalse(rocoto_tasks_contain(tasks, "task_run_c_"))
 
     def test_mode_tasks(self):
-        """The prefix that setup.py uses to find MODE tasks, "task_run_MODE_",
+        """The prefix that setup.py uses to find MODE tasks, "task_MODE_",
         matches a task in parm/wflow/mode.yaml (so this test fails if the MODE
         tasks are renamed) and none in parm/wflow/verify_det.yaml."""
         wflow_dir = TOP_DIR / "parm" / "wflow"
         mode_tasks = get_yaml_config(wflow_dir / "mode.yaml")
         det_tasks = get_yaml_config(wflow_dir / "verify_det.yaml")
-        self.assertTrue(rocoto_tasks_contain(mode_tasks, "task_run_MODE_"))
-        self.assertFalse(rocoto_tasks_contain(det_tasks, "task_run_MODE_"))
+        self.assertTrue(rocoto_tasks_contain(mode_tasks, "task_MODE_"))
+        self.assertFalse(rocoto_tasks_contain(det_tasks, "task_MODE_"))
+
+
+class TestUnshareRocotoTasks(unittest.TestCase):
+    """Tests for unshare_rocoto_tasks() in setup.py."""
+
+    def test_aliased_tasks_unshared(self):
+        """Tasks that a YAML alias makes share nested mappings stop sharing
+        them, so a change to one task does not show up in another."""
+        tasks = yaml.safe_load(
+            "default_task: &default_task\n"
+            "  envars: {A: '1'}\n"
+            "task_a:\n"
+            "  <<: *default_task\n"
+            "metatask_m:\n"
+            "  var: {x: '1 2'}\n"
+            "  task_b_#x#:\n"
+            "    <<: *default_task\n"
+        )
+        self.assertIs(tasks["task_a"]["envars"],
+                      tasks["metatask_m"]["task_b_#x#"]["envars"])
+        unshare_rocoto_tasks(tasks)
+        tasks["task_a"]["envars"]["A"] = "2"
+        self.assertEqual(tasks["metatask_m"]["task_b_#x#"]["envars"]["A"], "1")
+        self.assertEqual(tasks["default_task"]["envars"]["A"], "1")
+
+    def test_aliased_metatasks_unshared(self):
+        """Metatasks that a YAML alias makes the same object (as the inner
+        metatasks made from a default_metatask_* template are) stop sharing
+        their tasks, so a change to a task in one does not show up in the
+        other."""
+        tasks = yaml.safe_load(
+            "default_metatask: &default_metatask\n"
+            "  var: {mem: '001 002'}\n"
+            "  task_b_#mem#:\n"
+            "    envars: {A: '1'}\n"
+            "metatask_fg1:\n"
+            "  var: {FG: 'X'}\n"
+            "  metatask_inner_#FG#:\n"
+            "    <<: *default_metatask\n"
+            "metatask_fg2:\n"
+            "  var: {FG: 'Y'}\n"
+            "  metatask_inner_#FG#:\n"
+            "    <<: *default_metatask\n"
+        )
+        task1 = tasks["metatask_fg1"]["metatask_inner_#FG#"]["task_b_#mem#"]
+        task2 = tasks["metatask_fg2"]["metatask_inner_#FG#"]["task_b_#mem#"]
+        self.assertIs(task1, task2)
+        unshare_rocoto_tasks(tasks)
+        task1 = tasks["metatask_fg1"]["metatask_inner_#FG#"]["task_b_#mem#"]
+        task2 = tasks["metatask_fg2"]["metatask_inner_#FG#"]["task_b_#mem#"]
+        task1["envars"]["A"] = "2"
+        self.assertEqual(task2["envars"]["A"], "1")
+        self.assertEqual(tasks["default_metatask"]["task_b_#mem#"]["envars"]["A"], "1")
 
 
 if __name__ == "__main__":

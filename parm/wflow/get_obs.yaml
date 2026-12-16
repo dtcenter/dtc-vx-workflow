@@ -1,3 +1,7 @@
+# The tasks and metatasks in this file are named as described in the
+# section "Names of the VX Tasks and Metatasks" of the User's Guide
+# (doc/UsersGuide/SetupRunningTesting/RunVX.rst).
+
 default_task_get_obs: &default_task_get_obs
   account: '&ACCOUNT;'
   attrs:
@@ -26,7 +30,7 @@ default_task_get_obs: &default_task_get_obs
   partition: '{{ "&PARTITION_DEFAULT;" if platform.get("PARTITION_DEFAULT") }}'
   queue: '&QUEUE_DEFAULT;'
 
-task_get_obs_goes_aod:
+task_get_obs_GOESAOD:
   <<: *default_task_get_obs
   command: "&JOBSdir;/GET_VERIF_OBS.sh"
   envars:
@@ -38,7 +42,7 @@ task_get_obs_goes_aod:
   queue: "&QUEUE_HPSS;"
   walltime: 02:00:00
 
-task_get_obs_goes_adp:
+task_get_obs_GOESADP:
   <<: *default_task_get_obs
   command: "&JOBSdir;/GET_VERIF_OBS.sh"
   envars:
@@ -50,7 +54,7 @@ task_get_obs_goes_adp:
   queue: "&QUEUE_HPSS;"
   walltime: 02:00:00
 
-task_get_obs_aeronet:
+task_get_obs_AERONET:
   <<: *default_task_get_obs
   command: "&JOBSdir;/GET_VERIF_OBS.sh"
   envars:
@@ -62,7 +66,7 @@ task_get_obs_aeronet:
   queue: "&QUEUE_HPSS;"
   walltime: '{{ verification_resources.execution.get_obs.aeronet.walltime }}'
 
-task_get_obs_airnow:
+task_get_obs_AIRNOW:
   <<: *default_task_get_obs
   command: "&JOBSdir;/GET_VERIF_OBS.sh"
   envars:
@@ -74,7 +78,7 @@ task_get_obs_airnow:
   queue: "&QUEUE_HPSS;"
   walltime: '{{ verification_resources.execution.get_obs.airnow.walltime }}'
 
-task_get_obs_ccpa:
+task_get_obs_CCPA:
   <<: *default_task_get_obs
   attrs:
     cycledefs: cycledefs_obs_days_cumul
@@ -88,7 +92,7 @@ task_get_obs_ccpa:
   queue: "&QUEUE_HPSS;"
   walltime: "{{ verification_resources.execution.get_obs.ccpa.walltime }}"
 
-task_get_obs_nohrsc:
+task_get_obs_NOHRSC:
   <<: *default_task_get_obs
   attrs:
     cycledefs: cycledefs_obs_days_cumul
@@ -102,7 +106,7 @@ task_get_obs_nohrsc:
   queue: "&QUEUE_HPSS;"
   walltime: "{{ verification_resources.execution.get_obs.nohrsc.walltime }}"
 
-task_get_obs_mrms:
+task_get_obs_MRMS:
   <<: *default_task_get_obs
   command: "&JOBSdir;/GET_VERIF_OBS.sh"
   envars:
@@ -113,7 +117,7 @@ task_get_obs_mrms:
   queue: "&QUEUE_HPSS;"
   walltime: "{{ verification_resources.execution.get_obs.mrms.walltime }}"
 
-task_get_obs_ndas:
+task_get_obs_NDAS:
   <<: *default_task_get_obs
   command: "&JOBSdir;/GET_VERIF_OBS.sh"
   envars:
@@ -124,7 +128,7 @@ task_get_obs_ndas:
   partition: '{{ "&PARTITION_HPSS;" if platform.get("PARTITION_HPSS") }}'
   walltime: "{{ verification_resources.execution.get_obs.ndas.walltime }}"
 
-task_get_obs_gdas:
+task_get_obs_GDAS:
   <<: *default_task_get_obs
   command: "&JOBSdir;/GET_VERIF_OBS.sh"
   envars:

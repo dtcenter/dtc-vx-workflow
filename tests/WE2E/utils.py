@@ -26,7 +26,7 @@ from python_utils import (
 
 REPORT_WIDTH = 100
 EXPT_COLUMN_WIDTH = 65
-TASK_COLUMN_WIDTH = 40
+TASK_COLUMN_WIDTH = 48
 DEFAULT_DELAY = 1
 def print_WE2E_summary(expts_dict: dict, debug: bool = False):
     """Creates a summary of the specified experiment

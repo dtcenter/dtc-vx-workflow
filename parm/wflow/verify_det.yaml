@@ -1,3 +1,7 @@
+# The tasks and metatasks in this file are named as described in the
+# section "Names of the VX Tasks and Metatasks" of the User's Guide
+# (doc/UsersGuide/SetupRunningTesting/RunVX.rst).
+
 default_task_verify_det: &default_task_verify_det
   account: '&ACCOUNT;'
   attrs: &default_attrs
@@ -26,13 +30,23 @@ default_task_verify_det: &default_task_verify_det
   nodes: '{{ verification_resources.execution.nodes }}:ppn=1'
   queue: '&QUEUE_DEFAULT;'
 
+# ----------------------------------------------------------------------
+# APCP and ASNOW (cumulative field groups)
+# ----------------------------------------------------------------------
+
 metatask_GridStat_APCP_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  metatask_GridStat_APCP#ACCUM_HH#h_all_mems:
+    # OBTYPE and OBS_DIR each contain the same value repeated once for each
+    # accumulation in ACCUM_HH (i.e. each one in VX_APCP_ACCUMS_HRS that is
+    # not longer than the forecast), so that they have as many values as
+    # ACCUM_HH.
+    OBTYPE: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }} {% endif %}{% endfor %}'
+    OBS_DIR: '{% for ah in verification.VX_APCP_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["APCP"] }}_OBS_DIR; {% endif %}{% endfor %}'
+  metatask_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_GridStat_vx_APCP#ACCUM_HH#h_mem#mem#:
+    task_GridStat_APCP#ACCUM_HH#h_vs_#OBTYPE#_mem#mem#:
       <<: *default_task_verify_det
       attrs:
         <<: *default_attrs
@@ -40,11 +54,11 @@ metatask_GridStat_APCP_all_accums_all_mems:
       command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
       envars:
         <<: *default_vars
-        OBS_DIR: '&CCPA_OBS_DIR;'
+        OBS_DIR: '#OBS_DIR#'
         FIELD_GROUP: 'APCP'
         ACCUM_HH: '#ACCUM_HH#'
         METPLUSTOOLNAME: 'GRIDSTAT'
-        OBTYPE: 'CCPA'
+        OBTYPE: '#OBTYPE#'
         ENSMEM_INDX: "#mem#"
       memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
       nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
@@ -53,18 +67,24 @@ metatask_GridStat_APCP_all_accums_all_mems:
         and:
           taskdep_pcpcombine_obs:
             attrs:
-              task: run_MET_PcpCombine_APCP#ACCUM_HH#h_obs_CCPA
+              task: PcpCombine_obs_#OBTYPE#_APCP#ACCUM_HH#h
           taskdep_pcpcombine_fcst:
             attrs:
-              task: run_MET_PcpCombine_APCP#ACCUM_HH#h_fcst_mem#mem#
+              task: PcpCombine_fcst_APCP#ACCUM_HH#h_mem#mem#
 
 metatask_GridStat_ASNOW_all_accums_all_mems:
   var:
     ACCUM_HH: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ "%02d " % ah }}{% endif %}{% endfor %}'
-  metatask_GridStat_ASNOW#ACCUM_HH#h_all_mems:
+    # OBTYPE and OBS_DIR each contain the same value repeated once for each
+    # accumulation in ACCUM_HH (i.e. each one in VX_ASNOW_ACCUMS_HRS that is
+    # not longer than the forecast), so that they have as many values as
+    # ACCUM_HH.
+    OBTYPE: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }} {% endif %}{% endfor %}'
+    OBS_DIR: '{% for ah in verification.VX_ASNOW_ACCUMS_HRS %}{% if workflow.FCST_LEN_HRS >= ah %}&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["ASNOW"] }}_OBS_DIR; {% endif %}{% endfor %}'
+  metatask_GridStat_ASNOW#ACCUM_HH#h_vs_#OBTYPE#_all_mems:
     var:
       mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_GridStat_vx_ASNOW#ACCUM_HH#h_mem#mem#:
+    task_GridStat_ASNOW#ACCUM_HH#h_vs_#OBTYPE#_mem#mem#:
       <<: *default_task_verify_det
       attrs:
         <<: *default_attrs
@@ -72,11 +92,11 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
       command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
       envars:
         <<: *default_vars
-        OBS_DIR: '&NOHRSC_OBS_DIR;'
+        OBS_DIR: '#OBS_DIR#'
         FIELD_GROUP: 'ASNOW'
         ACCUM_HH: '#ACCUM_HH#'
         METPLUSTOOLNAME: 'GRIDSTAT'
-        OBTYPE: 'NOHRSC'
+        OBTYPE: '#OBTYPE#'
         ENSMEM_INDX: "#mem#"
       memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
       nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
@@ -85,98 +105,197 @@ metatask_GridStat_ASNOW_all_accums_all_mems:
         and:
           taskdep_pcpcombine_obs:
             attrs:
-              task: run_MET_PcpCombine_ASNOW#ACCUM_HH#h_obs_NOHRSC
+              task: PcpCombine_obs_#OBTYPE#_ASNOW#ACCUM_HH#h
           taskdep_pcpcombine_fcst:
             attrs:
-              task: run_MET_PcpCombine_ASNOW#ACCUM_HH#h_fcst_mem#mem#
+              task: PcpCombine_fcst_ASNOW#ACCUM_HH#h_mem#mem#
 
-metatask_GridStat_REFC_RETOP_all_mems:
-  var:
-    mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-  metatask_GridStat_REFC_RETOP_mem#mem#:
-    var:
-      FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["REFC", "RETOP"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
-    task_run_MET_GridStat_vx_#FIELD_GROUP#_mem#mem#:
-      <<: *default_task_verify_det
-      attrs:
-        <<: *default_attrs
-        maxtries: !int "{{ gridstat.execution.tries }}"
-      command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
-      envars:
-        <<: *default_vars
-        OBS_DIR: '&MRMS_OBS_DIR;'
-        FIELD_GROUP: '#FIELD_GROUP#'
-        METPLUSTOOLNAME: 'GRIDSTAT'
-        OBTYPE: 'MRMS'
-        ENSMEM_INDX: "#mem#"
-      memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
-      walltime: "{{ gridstat.execution.walltime }}"
-      dependency:
-        and:
-          # Check that the flag files that indicate that the get_obs_mrms tasks
-          # are complete are all present before launching any PcpCombine task.
-          sh_mrms_available:
-            attrs:
-              shell: /bin/bash
-            command: '&USHdir;/check_flag_file_presence.sh
-              "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-              "get_obs_mrms_*_complete.txt"
-              {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
-          datadep_fcst_files_exist:
-            attrs:
-              age: 00:00:00:30
-            value:
-              cyclestr:
-                value: '{{ workflow.WFLOW_FLAG_FILES_DIR }}/fcst_files_exist_mem#mem#_@Y@m@d@H.txt'
+# ----------------------------------------------------------------------
+# REFC and RETOP
+# ----------------------------------------------------------------------
 
-metatask_PointStat:
+# Template for the dependency that checks that the get_obs_#OBTYPE# tasks are
+# complete for all the obs days that the forecast cycles need for verifying
+# instantaneous fields, i.e. that the flag files of those tasks are all
+# present.  It is used in default_task_GridStat_REFC_RETOP, whose metatasks
+# define the metatask variable OBTYPE.
+default_sh_get_obs_inst_all_days_complete: &default_sh_get_obs_inst_all_days_complete
+  attrs:
+    shell: /bin/bash
+  command: '&USHdir;/check_flag_file_presence.sh
+    "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+    "get_obs_#OBTYPE#_*_complete.txt"
+    {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
+
+# Template for the deterministic GridStat tasks of REFC and RETOP, used in
+# default_metatask_GridStat_REFC_RETOP_all_mems.  Like the other default_*
+# keys, it is not itself a task (setup.py removes it from the workflow).
+default_task_GridStat_REFC_RETOP: &default_task_GridStat_REFC_RETOP
+  <<: *default_task_verify_det
+  attrs:
+    <<: *default_attrs
+    maxtries: !int "{{ gridstat.execution.tries }}"
+  command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
+  envars:
+    <<: *default_vars
+    OBS_DIR: '#OBS_DIR#'
+    FIELD_GROUP: '#FIELD_GROUP#'
+    METPLUSTOOLNAME: 'GRIDSTAT'
+    OBTYPE: '#OBTYPE#'
+    ENSMEM_INDX: "#mem#"
+  memory: '{{  gridstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
+  nodes: '{{ verification_resources.execution.nodes }}:ppn={{ gridstat.NPROCS }}'
+  walltime: "{{ gridstat.execution.walltime }}"
+  dependency:
+    and:
+      sh_get_obs_all_days_complete: *default_sh_get_obs_inst_all_days_complete
+      datadep_fcst_files_exist: &datadep_fcst_files_exist
+        attrs:
+          age: 00:00:00:30
+        value:
+          cyclestr:
+            value: '{{ workflow.WFLOW_FLAG_FILES_DIR }}/fcst_files_exist_mem#mem#_@Y@m@d@H.txt'
+
+# Template for the metatasks that run a deterministic GridStat task for each
+# member.  Each is used inside a metatask for one field group that defines the
+# metatask variables FIELD_GROUP, OBTYPE, and OBS_DIR, each with one value.
+default_metatask_GridStat_REFC_RETOP_all_mems: &default_metatask_GridStat_REFC_RETOP_all_mems
   var:
-    FIELD_GROUP: '{% for var in verification.VX_FIELD_GROUPS %}{% if var in ["SFC", "UPA", "AOD", "PM25", "PM10"] %}{{ "%s " % var }}{% endif %}{% endfor %}'
-    METAOBTYPE: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %}{{ verification.VX_OBTYPE_SFC_UPA }} {% elif var =="AOD" %}AERONET {% elif var =="PM25" or var =="PM10" %}AIRNOW {% endif %}{% endfor %}'
-    METAOBS_DIR: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %}&{{ verification.VX_OBTYPE_SFC_UPA }}_OBS_DIR; {% elif var =="AOD" %}&AERONET_OBS_DIR; {% elif var =="PM25" or var =="PM10" %}&AIRNOW_OBS_DIR; {% endif %}{% endfor %}'
-    METAOB_AVAIL_HRS: '{% for var in verification.VX_FIELD_GROUPS %}{% if var =="SFC" or var =="UPA" %} {{ verification[verification.VX_OBTYPE_SFC_UPA ~ "_OBS_AVAIL_INTVL_HRS"] }} {% elif var =="AOD" %}{{ verification.AERONET_OBS_AVAIL_INTVL_HRS }} {% elif var =="PM25" or var =="PM10" %}{{ verification.AIRNOW_OBS_AVAIL_INTVL_HRS }} {% endif %}{% endfor %}'
-  metatask_PointStat_#FIELD_GROUP#_all_mems:
-    var:
-      mem: '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
-    task_run_MET_PointStat_vx_#FIELD_GROUP#_mem#mem#:
-      <<: *default_task_verify_det
-      attrs:
-        <<: *default_attrs
-        maxtries: !int "{{ pointstat.execution.tries }}"
-      command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
-      envars:
-        <<: *default_vars
-        OBS_DIR: '#METAOBS_DIR#'
-        FIELD_GROUP: '#FIELD_GROUP#'
-        METPLUSTOOLNAME: 'POINTSTAT'
-        OBTYPE: '#METAOBTYPE#'
-        ENSMEM_INDX: "#mem#"
-      memory: '{{  pointstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
-      nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat.NPROCS }}'
-      walltime: "{{ pointstat.execution.walltime }}"
-      dependency:
-        and:
-          # Check that the flag files that indicate that the Pb2NC tasks are
-          # complete are all present before launching any PointStat task.
-          sh_pb2nc_complete:
-            attrs:
-              shell: /bin/bash
-            command: '&USHdir;/check_flag_file_presence.sh
-              "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
-              "#METAOBTYPE#_nc_obs_*_ready.txt"
-              {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
-          datadep_fcst_files_exist:
-            attrs:
-              age: 00:00:00:30
-            value:
-              cyclestr:
-                value: '{{ workflow.WFLOW_FLAG_FILES_DIR }}/fcst_files_exist_mem#mem#_@Y@m@d@H.txt'
-          or:
-            not:
-              taskvalid:
-                attrs:
-                  task: 'run_MET_PcpCombine_fcst_#FIELD_GROUP#_mem#mem#'
-            taskdep:
-              attrs:
-                task: 'run_MET_PcpCombine_fcst_#FIELD_GROUP#_mem#mem#'
+    mem: &mem_all '{% for m in range(ensemble.ENSMEM_INDX_MIN, ensemble.ENSMEM_INDX_MAX+1) %}{{ "%03d "%m }}{%- endfor -%}'
+  task_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_mem#mem#:
+    <<: *default_task_GridStat_REFC_RETOP
+
+metatask_GridStat_REFC_all_mems:
+  var:
+    FIELD_GROUP: 'REFC'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["REFC"] }}_OBS_DIR;'
+  metatask_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_GridStat_REFC_RETOP_all_mems
+
+metatask_GridStat_RETOP_all_mems:
+  var:
+    FIELD_GROUP: 'RETOP'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["RETOP"] }}_OBS_DIR;'
+  metatask_GridStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_GridStat_REFC_RETOP_all_mems
+
+# ----------------------------------------------------------------------
+# SFC, UPA and AOD
+# ----------------------------------------------------------------------
+
+# Template for the dependency that checks that the obs of type #OBTYPE# have
+# been converted to NetCDF (by the PB2NC or ASCII2NC tasks) for all the obs
+# days that the forecast cycles need, i.e. that the flag files of those tasks
+# are all present.  It is used in default_task_PointStat (and through it in
+# default_task_PointStat_PM), whose metatasks define the metatask variable
+# OBTYPE.
+default_sh_nc_obs_all_days_ready: &default_sh_nc_obs_all_days_ready
+  attrs:
+    shell: /bin/bash
+  command: '&USHdir;/check_flag_file_presence.sh
+    "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
+    "#OBTYPE#_nc_obs_*_ready.txt"
+    {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
+
+# Template for the deterministic PointStat tasks (SFC, UPA, AOD, PM25 and
+# PM10), used in default_metatask_PointStat_all_mems.  Like the other
+# default_* keys, it is not itself a task (setup.py removes it from the
+# workflow).
+default_task_PointStat: &default_task_PointStat
+  <<: *default_task_verify_det
+  attrs:
+    <<: *default_attrs
+    maxtries: !int "{{ pointstat.execution.tries }}"
+  command: "&JOBSdir;/GRIDSTAT_OR_POINTSTAT.sh"
+  envars:
+    <<: *default_vars
+    OBS_DIR: '#OBS_DIR#'
+    FIELD_GROUP: '#FIELD_GROUP#'
+    METPLUSTOOLNAME: 'POINTSTAT'
+    OBTYPE: '#OBTYPE#'
+    ENSMEM_INDX: "#mem#"
+  memory: '{{  pointstat.execution.memory if user.MACHINE not in ["NOAACLOUD"] }}'
+  nodes: '{{ verification_resources.execution.nodes }}:ppn={{ pointstat.NPROCS }}'
+  walltime: "{{ pointstat.execution.walltime }}"
+  dependency:
+    and: &deps_PointStat
+      sh_nc_obs_all_days_ready: *default_sh_nc_obs_all_days_ready
+      datadep_fcst_files_exist: *datadep_fcst_files_exist
+
+# Template for the metatasks that run a deterministic PointStat task for each
+# member.  Each is used inside a metatask for one field group that defines the
+# metatask variables FIELD_GROUP, OBTYPE, and OBS_DIR, each with one value.
+default_metatask_PointStat_all_mems: &default_metatask_PointStat_all_mems
+  var:
+    mem: *mem_all
+  task_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_mem#mem#:
+    <<: *default_task_PointStat
+
+metatask_PointStat_SFC_all_mems:
+  var:
+    FIELD_GROUP: 'SFC'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["SFC"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["SFC"] }}_OBS_DIR;'
+  metatask_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_PointStat_all_mems
+
+metatask_PointStat_UPA_all_mems:
+  var:
+    FIELD_GROUP: 'UPA'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["UPA"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["UPA"] }}_OBS_DIR;'
+  metatask_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_PointStat_all_mems
+
+metatask_PointStat_AOD_all_mems:
+  var:
+    FIELD_GROUP: 'AOD'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["AOD"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["AOD"] }}_OBS_DIR;'
+  metatask_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_PointStat_all_mems
+
+# ----------------------------------------------------------------------
+# PM25 and PM10
+# ----------------------------------------------------------------------
+
+# Template for the deterministic PointStat tasks of PM25 and PM10.  It is
+# default_task_PointStat with an added dependency on the PcpCombine task
+# that makes the member's forecast PM field.  It is used in
+# default_metatask_PointStat_PM_all_mems.
+default_task_PointStat_PM: &default_task_PointStat_PM
+  <<: *default_task_PointStat
+  dependency:
+    and:
+      <<: *deps_PointStat
+      taskdep:
+        attrs:
+          task: 'PcpCombine_fcst_#FIELD_GROUP#_mem#mem#'
+
+# Template for the metatasks that run a deterministic PointStat task of PM25
+# or PM10 for each member.  Each is used inside a metatask for one field group
+# that defines the metatask variables FIELD_GROUP, OBTYPE, and OBS_DIR, each
+# with one value.
+default_metatask_PointStat_PM_all_mems: &default_metatask_PointStat_PM_all_mems
+  var:
+    mem: *mem_all
+  task_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_mem#mem#:
+    <<: *default_task_PointStat_PM
+
+metatask_PointStat_PM25_all_mems:
+  var:
+    FIELD_GROUP: 'PM25'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["PM25"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["PM25"] }}_OBS_DIR;'
+  metatask_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_PointStat_PM_all_mems
+
+metatask_PointStat_PM10_all_mems:
+  var:
+    FIELD_GROUP: 'PM10'
+    OBTYPE: '{{ verification.VX_OBTYPE_BY_FIELD_GROUP["PM10"] }}'
+    OBS_DIR: '&{{ verification.VX_OBTYPE_BY_FIELD_GROUP["PM10"] }}_OBS_DIR;'
+  metatask_PointStat_#FIELD_GROUP#_vs_#OBTYPE#_all_mems:
+    <<: *default_metatask_PointStat_PM_all_mems
