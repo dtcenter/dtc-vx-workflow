@@ -21,7 +21,7 @@ import uwtools.api.config as uwconfig
 from python_utils import (
      get_vx_mask_grids_and_files, make_ensmean_var_list, merge_field_configs,
      render_metplus_confs, run_metplus, log_metplus_run_stats,
-     log_output_size, setup_logging
+     log_output_size, setup_logging, set_met_nc_compress
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -130,6 +130,7 @@ def gridstat_or_pointstat_ensmean(
 
     # Load "gridstat_ensmean" or "pointstat_ensmean" config section depending on what we're running
     taskcfg = cfg[f"{metplus_tool_camel_case.lower()}_ensmean"]
+    set_met_nc_compress(cfg, f"{metplus_tool_camel_case.lower()}_ensmean")
 
     output_dir = Path(exptdir, cdate, "metprd", f"{metplus_tool_camel_case}_ensmean")
     staging_dir = Path(exptdir, cdate, "stage", f"{met_filedir_name}_ensmean")

@@ -1313,6 +1313,17 @@ verification:
   # memory (execution.memory).
   VX_NPROCS: 1
 
+  # Compression (deflate) level of the netCDF files that the MET tools write,
+  # from 0 (no compression, MET's default) to 9 (smallest files, but slowest
+  # to write and read); 1 to 4 usually give most of the reduction.  The
+  # workflow passes it to MET as the MET_NC_COMPRESS environment variable.
+  # If empty, the variable is not set, so MET's default is used.  It can be
+  # set separately for each tool by adding MET_NC_COMPRESS to the tool's
+  # section (e.g. genensprod.MET_NC_COMPRESS), which takes precedence over
+  # this value.  Compression helps most with GenEnsProd output, whose fields
+  # are mostly zero or missing.
+  MET_NC_COMPRESS: ''
+
 pb2nc:
   # Runtime settings for PB2NC jobs
   execution:

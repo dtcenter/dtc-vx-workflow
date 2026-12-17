@@ -20,7 +20,7 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
     get_ensmem_info, run_metplus, log_metplus_run_stats, render_metplus_confs,
-    setup_logging
+    setup_logging, set_met_nc_compress
 )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -262,6 +262,7 @@ def pcpcombine(
         "pcp_combine_command": pcp_combine_command,
     }
 
+    set_met_nc_compress(cfg)
     numprocs = 1
     conf_files = render_metplus_confs(
         cfg, settings, metplus_config_tmpl_fn, vx_leadhr_list, numprocs
