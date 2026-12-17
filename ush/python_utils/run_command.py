@@ -86,7 +86,7 @@ def _oom_kill_count():
     root = Path(os.environ.get("REPORT_JOB_RESOURCES_CGROUP_ROOT", "/sys/fs/cgroup"))
     proc_cgroup = Path(os.environ.get("REPORT_JOB_RESOURCES_PROC_CGROUP", "/proc/self/cgroup"))
     try:
-        lines = proc_cgroup.read_text().splitlines()
+        lines = proc_cgroup.read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
     v2_files, v1_files = [], []
@@ -101,7 +101,7 @@ def _oom_kill_count():
             v1_files.append(root / "memory" / path.lstrip("/") / "memory.oom_control")
     for events in v2_files + v1_files:
         try:
-            for event in events.read_text().splitlines():
+            for event in events.read_text(encoding="utf-8").splitlines():
                 key, _, value = event.partition(" ")
                 if key == "oom_kill":
                     return int(value)
