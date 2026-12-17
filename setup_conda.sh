@@ -10,8 +10,8 @@ SCRIPT_DIR=$(builtin cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Parse arguments.  This script accepts the following (in any order):
 #
-# - The name of the conda environment to activate (vx_workflow, vx_diff or
-#   vx_docs; default: vx_workflow).
+# - The name of the conda environment to activate (vx_workflow, vx_diff,
+#   vx_docs or vcast; default: vx_workflow).
 # - The flag --non-interactive.  When sourcing this script from other
 #   scripts that run non-interactively (e.g. from a cron job or a batch
 #   job), this script should also run non-interactively.  With this flag,
@@ -117,15 +117,27 @@ fi
 
 conda activate
 
-# If the environment name argument is vx_diff or vx_docs, create that
-# environment; otherwise create vx_workflow.
+# Select which conda environment to create/load based on the (optional) environment
+# name argument (parsed above):
+#   (none)   -> vx_workflow (main workflow environment)
+#   vx_diff  -> vx_diff      (regression-test diff utility)
+#   vx_docs  -> vx_docs      (documentation build)
+#   vcast    -> vcast        (VCasT plotting/statistics tool)
 ENV_YAML=${SCRIPT_DIR}/environment.yml
 if [ "${ENV_NAME}" == vx_diff ]; then
   ENV_YAML=${SCRIPT_DIR}/tests/regression/environment.yml
 elif [ "${ENV_NAME}" == vx_docs ]; then
   ENV_YAML=${SCRIPT_DIR}/doc/environment.yml
+elif [ "${ENV_NAME}" == vcast ]; then
+  ENV_YAML=${SCRIPT_DIR}/vcast_environment.yml
+  # VCasT's dependencies are all installed from conda-forge (see vcast_environment.yml).
+  # Tell the pip step run by conda to install VCasT alone, without re-resolving/building
+  # those dependencies. --no-deps can't be expressed in a conda pip: list, so pass it via
+  # pip's environment variable, which the pip subprocess honors.
+  export PIP_NO_DEPS=1
 else
   ENV_NAME=vx_workflow
+  ENV_YAML=${SCRIPT_DIR}/environment.yml
 fi
 
 if ! conda env list 2>/dev/null | grep -q "^${ENV_NAME}\s" ; then
@@ -143,5 +155,8 @@ else
     mamba env update -n ${ENV_NAME} --file "${ENV_YAML}" --prune --quiet
   fi
 fi
+
+# Avoid leaking PIP_NO_DEPS (set above for the vcast build) into the sourcing shell.
+unset PIP_NO_DEPS
 
 conda activate ${ENV_NAME}
