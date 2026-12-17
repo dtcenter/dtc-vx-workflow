@@ -9,7 +9,6 @@ The script is intended to be called from jobs/PB2NC_OBS.sh
 import argparse
 import os
 import logging
-import subprocess
 from datetime import datetime
 from pathlib import Path
 from multiprocessing import Pool
@@ -18,7 +17,8 @@ import uwtools.api.config as uwconfig
 
 # Import utilities and helpers
 from python_utils import (
-    eval_metplus_dt_tmpl, render_metplus_confs, setup_logging
+    eval_metplus_dt_tmpl, render_metplus_confs, setup_logging, run_metplus,
+    log_metplus_run_stats, set_met_nc_compress
 )
 
 
@@ -110,6 +110,7 @@ def pb2nc(config_file: str, cycle_date: str, obtype: str, verbose: bool = False)
         "obtype": obtype,
     }
 
+    set_met_nc_compress(cfg, metplus_tool_camel_case.lower())
     numprocs = int(cfg[metplus_tool_camel_case.lower()]["NPROCS"])
     # Render the configuration file using the template
     conf_files = render_metplus_confs(
@@ -127,7 +128,8 @@ def pb2nc(config_file: str, cycle_date: str, obtype: str, verbose: bool = False)
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified
     with Pool(processes=numprocs) as pool:
-        pool.starmap(run_metplus,mpargs)
+        run_stats = pool.starmap(run_metplus,mpargs)
+    log_metplus_run_stats(lgr, run_stats)
 
     # ---------------------------------------------------------------------
     # Create completion flag file.  This task runs once per obs day, so the
@@ -141,21 +143,6 @@ def pb2nc(config_file: str, cycle_date: str, obtype: str, verbose: bool = False)
 
     lgr.info(f"{metplus_tool_camel_case} completed successfully.")
 
-
-
-def run_metplus(common_config: str, config_fn: str):
-    """Invoke the METplus run script."""
-    metplus_path = os.environ["METPLUS_ROOT"]
-    subprocess.run(
-        [
-            f"{metplus_path}/ush/run_metplus.py",
-            "-c",
-            common_config,
-            "-c",
-            config_fn,
-        ],
-        check=True,
-    )
 
 
 if __name__ == "__main__":

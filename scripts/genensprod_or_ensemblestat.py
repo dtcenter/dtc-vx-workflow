@@ -10,6 +10,7 @@ The script is intended to be called from jobs/GENENSPROD_OR_ENSEMBLESTAT.sh.
 import argparse
 import logging
 import os
+import time
 
 from multiprocessing import Pool
 from pathlib import Path
@@ -20,7 +21,8 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
      get_ensmem_info, get_vx_mask_grids_and_files, make_var_list, merge_field_configs,
-     render_metplus_confs, run_metplus, setup_logging
+     render_metplus_confs, run_metplus, log_metplus_run_stats,
+     log_output_size, setup_logging, set_met_nc_compress
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -79,6 +81,7 @@ def genensprod_or_ensemblestat(
     enscfg = cfg["ensemble"]
     # Need to load genensprod or ensemblestat config section depending on what we're running
     taskcfg = cfg[metplus_tool_camel_case.lower()]
+    set_met_nc_compress(cfg, metplus_tool_camel_case.lower())
 
     if metplus_tool_name == "ensemble_stat":
         if not Path(obs_dir).is_dir():
@@ -203,16 +206,52 @@ def genensprod_or_ensemblestat(
                                          taskcfg.get("fields"),
                                          exclude=vxcfg.get("VX_FIELDS_EXCLUDE"))
 
+    # Populate the flags that will be added for various probabilistic metrics
+    method_flags=''
+    # NMEP settings
+    nmepcfg=enscfg['NMEP']
+    if nmepcfg.get("FLAG_NMEP"):
+        for flag in nmepcfg:
+            if flag == "FLAG_NMEP":
+                if nmepcfg["FLAG_NMEP"]:
+                    method_flags+="GEN_ENS_PROD_ENSEMBLE_FLAG_NMEP = TRUE\n"
+                continue
+            method_flags+=f"GEN_ENS_PROD_NMEP_SMOOTH_{flag} = {nmepcfg[flag]}\n"
+        method_flags+="\n"
+    # EAS settings
+    eascfg=enscfg['EAS']
+    if eascfg.get("FLAG_EAS"):
+        for flag in eascfg:
+            if flag == "FLAG_EAS":
+                if eascfg["FLAG_EAS"]:
+                    method_flags+="GEN_ENS_PROD_ENSEMBLE_FLAG_EAS = TRUE\n"
+                continue
+            # Whether to also write the EAS width used at each point (an ensemble_flag setting,
+            # not an eas_prob one, so it does not get the EAS_PROB_ prefix below).
+            if flag == "FLAG_EAS_WIDTH":
+                eas_width_flag = "TRUE" if eascfg["FLAG_EAS_WIDTH"] else "FALSE"
+                method_flags+=f"GEN_ENS_PROD_ENSEMBLE_FLAG_EAS_WIDTH = {eas_width_flag}\n"
+                continue
+            method_flags+=f"GEN_ENS_PROD_EAS_PROB_{flag} = {eascfg[flag]}\n"
+        method_flags+="\n"
+
     # Create the entries for forecast and variable names to pass to METplus conf file.
     if field_group in ['APCP', 'ASNOW']:
         fcst_level=f"A{accum_hh}"
     else:
         fcst_level="all"
     if metplus_tool.upper() == "GENENSPROD":
-        lgr.debug("THIS IS GENENSPROD")
         var_list=make_var_list(vx_config_dict,field_group,fcst_level,ens=True)
+        # NBRHD_PROB_WIDTH may be a single width or a list of widths; METplus takes a list as
+        # comma-separated values, and GenEnsProd then writes NEP/NMEP fields for each width.
+        nbrhd_prob_width=taskcfg['NBRHD_PROB_WIDTH']
+        if isinstance(nbrhd_prob_width, (list, tuple)):
+            nbrhd_prob_width=', '.join(str(w) for w in nbrhd_prob_width)
+        nbrhd_prob_shape=taskcfg['NBRHD_PROB_SHAPE']
+        nbrhd_prob_thresh=taskcfg['NBRHD_PROB_VLD_THRESH']
     else:
         var_list=make_var_list(vx_config_dict,field_group,fcst_level)
+        nbrhd_prob_width=nbrhd_prob_shape=nbrhd_prob_thresh=''
 
     settings = {
         "metplus_tool_name": metplus_tool_name,
@@ -247,6 +286,11 @@ def genensprod_or_ensemblestat(
         "vx_mask_files": ", ".join(vx_mask_files),
         # Variable list
         'var_list': var_list,
+        # Probability verification metrics flags
+        'nbrhd_prob_width': nbrhd_prob_width,
+        'nbrhd_prob_shape': nbrhd_prob_shape,
+        'nbrhd_prob_thresh': nbrhd_prob_thresh,
+        'method_flags': method_flags,
         # Rest of settings from yaml file
         'vx_config_dict': vx_config_dict
     }
@@ -262,8 +306,11 @@ def genensprod_or_ensemblestat(
     mpargs = [(common_conf, config_fn) for config_fn in conf_files]
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified
+    output_start = time.time()
     with Pool(processes=numprocs) as pool:
-        pool.starmap(run_metplus,mpargs)
+        run_stats = pool.starmap(run_metplus,mpargs)
+    log_metplus_run_stats(lgr, run_stats)
+    log_output_size(lgr, output_dir, met_filedir_name, output_start)
 
     lgr.info(f"{metplus_tool_camel_case} completed successfully.")
 

@@ -10,6 +10,7 @@ The script is intended to be called from jobs/GRIDSTAT_OR_POINTSTAT_ENSPROB.sh.
 import argparse
 import logging
 import os
+import time
 
 from multiprocessing import Pool
 from pathlib import Path
@@ -20,7 +21,8 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
      get_vx_mask_grids_and_files, make_ensprob_var_list, merge_field_configs,
-     render_metplus_confs, run_metplus, setup_logging
+     render_metplus_confs, run_metplus, log_metplus_run_stats,
+     log_output_size, setup_logging, set_met_nc_compress
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -130,6 +132,7 @@ def gridstat_or_pointstat_ensprob(
 
     # Load "gridstat_ensprob" or "pointstat_ensprob" config section depending on what we're running
     taskcfg = cfg[f"{metplus_tool_camel_case.lower()}_ensprob"]
+    set_met_nc_compress(cfg, f"{metplus_tool_camel_case.lower()}_ensprob")
 
     output_dir = Path(exptdir, cdate, "metprd", f"{metplus_tool_camel_case}_ensprob")
     staging_dir = Path(exptdir, cdate, "stage", f"{met_filedir_name}_ensprob")
@@ -187,9 +190,23 @@ def gridstat_or_pointstat_ensprob(
     # FCST_<tool>_PROB_THRESH setting, so compute it once here.
     num_bins_m1=enscfg['NUM_ENS_BINS'] - 1
     prob_thresh=f"=={num_bins_m1}"
+    # Also verify the neighborhood/agreement-scale probability fields GenEnsProd produces: NEP is
+    # always produced, NMEP/EAS per their flags. Their field names embed the neighborhood size
+    # (each width in genensprod.NBRHD_PROB_WIDTH, which may be a single width or a list) and, for
+    # NMEP, the smoother (ensemble.NMEP.METHOD/WIDTH). In GridStat, the NMEP obs field gets a
+    # neighborhood maximum using ensemble.NMEP.SHAPE/VLD_THRESH.
+    nmepcfg=enscfg["NMEP"]
+    eascfg=enscfg["EAS"]
     var_list=make_ensprob_var_list(vx_config_dict, field_group, level=fcst_level,
                                    prob_thresh=prob_thresh,
-                                   neighborhood=(metplus_tool_camel_case == "GridStat"))
+                                   neighborhood=(metplus_tool_camel_case == "GridStat"),
+                                   nbrhd_width=cfg["genensprod"]["NBRHD_PROB_WIDTH"],
+                                   do_nmep=bool(nmepcfg.get("FLAG_NMEP")),
+                                   do_eas=bool(eascfg.get("FLAG_EAS")),
+                                   nmep_method=nmepcfg.get("METHOD", "GAUSSIAN"),
+                                   nmep_width=int(nmepcfg.get("WIDTH", 1)),
+                                   nmep_shape=nmepcfg.get("SHAPE", "CIRCLE"),
+                                   nmep_vld_thresh=nmepcfg.get("VLD_THRESH", 0.0))
 
     settings = {
         "metplus_tool_name": metplus_tool_name,
@@ -242,8 +259,11 @@ def gridstat_or_pointstat_ensprob(
     mpargs = [(common_conf, config_fn) for config_fn in conf_files]
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified
+    output_start = time.time()
     with Pool(processes=numprocs) as pool:
-        pool.starmap(run_metplus,mpargs)
+        run_stats = pool.starmap(run_metplus,mpargs)
+    log_metplus_run_stats(lgr, run_stats)
+    log_output_size(lgr, output_dir, met_filedir_name, output_start)
 
     lgr.info(f"{metplus_tool_camel_case}_ensprob completed successfully.")
 

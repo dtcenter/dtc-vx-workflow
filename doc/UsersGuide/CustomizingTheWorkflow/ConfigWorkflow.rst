@@ -101,6 +101,25 @@ Workflow Directories
    The path to the METplus common config file, i.e. the file containing settings shared by all the
    METplus tools.  The workflow passes it to METplus before each tool's own config file.
 
+Workflow Version
+--------------------------
+
+To help reproduce an experiment later, ``ush/setup.py`` records the git version of the ``dtc-vx-workflow`` clone that generated it in the experiment's ``var_defns.yaml`` file. These settings are set automatically and cannot be set in the user's configuration file. If the version cannot be determined (e.g., the clone is not a git repository or ``git`` is not available), they are left empty and a warning is logged.
+
+``WFLOW_GIT_HASH``:
+   The full hash of the commit checked out in the clone.
+
+``WFLOW_GIT_BRANCH``:
+   The name of the branch checked out in the clone, or ``HEAD`` if no branch is checked out.
+
+``WFLOW_GIT_DIRTY``:
+   Whether tracked files in the clone had uncommitted changes (staged or not) when the experiment was generated.
+
+``WFLOW_GIT_DIFF_FP``:
+   If ``WFLOW_GIT_DIRTY`` is true, the path to the file in the experiment directory (``wflow_git_diff.patch``) that contains those changes, relative to ``WFLOW_GIT_HASH``; otherwise, empty. To reproduce the code, check out ``WFLOW_GIT_HASH`` and run ``git apply`` on this file. Untracked files are not included, but a warning listing them is logged when the experiment is generated.
+
+Each job also logs the git version of the clone it runs with and warns if it differs from ``WFLOW_GIT_HASH``, e.g., because a different commit was checked out after the experiment was generated.
+
 .. _PlatformConfig:
 
 .. _user:
@@ -974,10 +993,29 @@ VX Parameters for Forecasts
    A tool's ``NPROCS`` also determines the number of cores requested for its jobs (one per
    process) and, by default, their memory (``execution.memory``).
 
+   To check whether these settings fit, look at the end of a task's log in ``$EXPTDIR/log``.  Each
+   job prints its elapsed time, the most memory it used at any one moment, its memory limit, and
+   how many of its processes were killed because it ran out of memory (the ``Job resources:``
+   line).  Jobs that run METplus tools also print the time and peak memory
+   of each METplus run, and a summary of them.  See :numref:`Section %s <TaskResources>` for
+   details.
 
+``MET_NC_COMPRESS``: (Default: ``''``)
+   Compression (deflate) level of the netCDF files that the MET tools write, from 0 (no
+   compression, MET's default) to 9 (smallest files, but slowest to write and read).  The
+   workflow passes it to MET as the ``MET_NC_COMPRESS`` environment variable; if it is empty, the
+   variable is not set, so MET's default is used.  To use a different level for one tool, set
+   ``MET_NC_COMPRESS`` in that tool's section (e.g. ``genensprod.MET_NC_COMPRESS``), which takes
+   precedence over this value when it is not empty (the default).  Tools without a
+   section of their own (PcpCombine, ASCII2NC) use this value.  Compression helps most with
+   GenEnsProd output, whose fields are mostly zero or missing; low levels (1 to 4) usually give
+   most of the reduction for little extra time.
+
+
+.. _TaskSpecificSections:
 
 Task-specific sections
-===================
+======================
 
 The following sections of the config file all apply to a specific workflow task, which usually runs a single MET/METplus task.
 Unlike the above sections, each of these sections contains an ``execution:`` subsection where runtime settings for that particular job can be set.

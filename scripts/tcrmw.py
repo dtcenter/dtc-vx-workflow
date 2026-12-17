@@ -17,7 +17,7 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
     eval_metplus_timestr_tmpl, get_ensmem_info, render_metplus_confs,
-    run_metplus, setup_logging
+    run_metplus, log_metplus_run_stats, setup_logging, set_met_nc_compress
 )
 from set_leadhrs import set_leadhrs
 
@@ -127,6 +127,7 @@ def tcrmw(config_file, cdate):
                    'storm_id': storm_id,
                    }
 
+        set_met_nc_compress(cfg, "tcrmw")
         numprocs=1
         # This function will only output one conf file
         conf_files.extend(
@@ -142,7 +143,8 @@ def tcrmw(config_file, cdate):
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified
     with Pool(processes=numprocs) as pool:
-        pool.starmap(run_metplus,mpargs)
+        run_stats = pool.starmap(run_metplus,mpargs)
+    log_metplus_run_stats(lgr, run_stats)
 
     lgr.info(f"{metplus_tool_camel_case} completed successfully.")
 
