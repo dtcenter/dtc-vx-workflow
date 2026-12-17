@@ -265,18 +265,6 @@ def gridstat_or_pointstat_ensprob(
     log_metplus_run_stats(lgr, run_stats)
     log_output_size(lgr, output_dir, met_filedir_name, output_start)
 
-    # ---------------------------------------------------------------------
-    # Create completion flag file.  This task runs once per cycle, so the
-    # flag file name contains the cycle date (YYYYMMDDHH).  Tasks that need
-    # this task's output for all cycles (e.g. the VCasT tasks) check for
-    # these flag files with ush/check_flag_file_presence.sh.
-    # ---------------------------------------------------------------------
-    flag_dir = Path(cfg["workflow"]["WFLOW_FLAG_FILES_DIR"])
-    flag_dir.mkdir(parents=True, exist_ok=True)
-    flag_file = flag_dir / \
-                f"{metplus_tool_camel_case}_ensprob_{met_filedir_name}_{cdate}_complete.txt"
-    flag_file.touch()
-
     lgr.info(f"{metplus_tool_camel_case}_ensprob completed successfully.")
 
 
