@@ -103,9 +103,11 @@ At the end of each task's log file in ``$EXPTDIR/log``, the job prints a line li
 
 .. code-block:: console
 
-   Job resources: elapsed 1834 s; peak memory 41.27 GiB (limit 86.00 GiB), from cgroup v2 /...
+   Job resources: elapsed 1834 s; peak memory 41.27 GiB (limit 86.00 GiB); out-of-memory kills 0; from cgroup v2 /...
 
-The peak memory is the most memory the job used at any one moment, counting every process it ran, and the limit is the job's memory limit. When the peak reaches the limit, a process in the job is killed. The peak and limit come from the Linux "cgroups" that PBS and Slurm use to track and limit each job's resources. If they can't be read on your system, the line says that the peak memory is not available.
+The peak memory is the most memory the job used at any one moment, counting every process it ran, and the limit is the job's memory limit. The out-of-memory kills are the number of the job's processes that the system killed because the job reached its limit; when there are any, a ``WARNING`` line follows. These numbers come from the Linux "cgroups" that PBS and Slurm use to track and limit each job's resources. If they can't be read on your system, the line says that the peak memory is not available.
+
+The peak memory also counts the memory the system uses to cache the files the job reads and writes. The system frees that memory whenever it is needed, so a task that reads or writes a lot of data (e.g., ``GenEnsProd``) can show a peak at or close to its limit and still be fine. The out-of-memory kill count is what shows whether the job really ran out of memory.
 
 Tasks that run METplus tools also print one line for each METplus run, with its elapsed time, CPU time and peak memory ("peak RSS"), followed by a summary:
 
@@ -114,7 +116,7 @@ Tasks that run METplus tools also print one line for each METplus run, with its 
    GridStat_APCP_01h_2026051200.conf: 212 s elapsed, 198 s CPU, peak RSS 3.41 GiB
    METplus resource summary for 8 process(es): longest 240 s (GridStat_APCP_01h_2026051206.conf); total CPU 1580 s; largest peak RSS 3.41 GiB (GridStat_APCP_01h_2026051200.conf); sum of peak RSS 22.80 GiB (an upper bound on their combined memory)
 
-When a METplus run fails, the error message says how it ended. A run that "was killed by SIGKILL" most likely ran out of memory: increase the task's ``memory``, or lower its ``NPROCS`` so that fewer METplus runs share the job's memory at once (see :numref:`Section %s <change-default-params>`). If the job reached its walltime instead, the batch system's own message (e.g., ``DUE TO TIME LIMIT`` from Slurm) is usually at the end of the log, and the lines above may be missing. In that case, increase the task's ``walltime``.
+When a METplus run fails, the error message says how it ended. When the system kills the MET tool because the job ran out of memory, METplus usually reports only that it "exited with code 1", so the message adds that the system killed processes in the job while the run was going, if it did. The out-of-memory kill count at the end of the log also shows it, and Slurm adds its own line there (e.g., ``Detected 14 oom_kill events``). In that case, increase the task's ``memory``, or lower its ``NPROCS`` so that fewer METplus runs share the job's memory at once (see :numref:`Section %s <change-default-params>`). If the job reached its walltime instead, the batch system's own message (e.g., ``DUE TO TIME LIMIT`` from Slurm) is usually at the end of the log, and the lines above may be missing. In that case, increase the task's ``walltime``.
 
 To choose ``walltime`` and ``memory`` for a large experiment, run one cycle first and use these lines, leaving some margin: memory use grows with the number of ensemble members, fields, thresholds and verification masks, and the time a job takes can vary from one run to the next.
 

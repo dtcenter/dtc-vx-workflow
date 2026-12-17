@@ -73,6 +73,43 @@ def _describe_exit(returncode):
     return f"exited with code {returncode}"
 
 
+def _oom_kill_count():
+    """The number of processes in this process's cgroup that the kernel has killed because the
+    job ran out of memory (the "oom_kill" count that report_job_resources also prints), or None
+    if it can't be read.  It reads two small in-memory files.
+
+    When the kernel kills the MET tool, METplus usually just exits with code 1, so this count,
+    not the exit code, is what shows that a run failed for lack of memory.  The cgroup file
+    system and /proc/self/cgroup can be moved for testing with the same variables as
+    report_job_resources: REPORT_JOB_RESOURCES_CGROUP_ROOT and REPORT_JOB_RESOURCES_PROC_CGROUP.
+    """
+    root = Path(os.environ.get("REPORT_JOB_RESOURCES_CGROUP_ROOT", "/sys/fs/cgroup"))
+    proc_cgroup = Path(os.environ.get("REPORT_JOB_RESOURCES_PROC_CGROUP", "/proc/self/cgroup"))
+    try:
+        lines = proc_cgroup.read_text().splitlines()
+    except OSError:
+        return None
+    v2_files, v1_files = [], []
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        number, controllers, path = parts
+        if number == "0" and not controllers:
+            v2_files.append(root / path.lstrip("/") / "memory.events")
+        elif "memory" in controllers.split(","):
+            v1_files.append(root / "memory" / path.lstrip("/") / "memory.oom_control")
+    for events in v2_files + v1_files:
+        try:
+            for event in events.read_text().splitlines():
+                key, _, value = event.partition(" ")
+                if key == "oom_kill":
+                    return int(value)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def run_metplus(common_config,config_fn):
     """Calls the run_metplus script as a subprocess.
 
@@ -97,6 +134,7 @@ def run_metplus(common_config,config_fn):
         "-c", common_config,
         "-c", config_fn
     ]
+    oom_kills_before = _oom_kill_count()
     start = time.monotonic()
     with subprocess.Popen(cmd) as proc:
         try:
@@ -121,9 +159,17 @@ def run_metplus(common_config,config_fn):
     if returncode != 0:
         # The caller never sees the stats of a failed run, so print them here.  stderr goes to
         # the job's log whichever way multiprocessing started this worker.
-        print(f"ERROR: METplus with {Path(config_fn).name} {_describe_exit(returncode)} "
-              f"after {elapsed:.0f} s; peak RSS {_gib(stats.maxrss_bytes):.2f} GiB",
-              file=sys.stderr, flush=True)
+        msg = (f"ERROR: METplus with {Path(config_fn).name} {_describe_exit(returncode)} "
+               f"after {elapsed:.0f} s; peak RSS {_gib(stats.maxrss_bytes):.2f} GiB")
+        oom_kills_after = _oom_kill_count()
+        if oom_kills_before is not None and oom_kills_after is not None \
+                and oom_kills_after > oom_kills_before:
+            # Other METplus runs in the same job may have been the ones killed, but either way
+            # the job ran out of memory while this one ran.
+            msg += (f". While it ran, the kernel killed {oom_kills_after - oom_kills_before} "
+                    "process(es) in this job because the job ran out of memory: increase the "
+                    "task's memory, or lower its NPROCS")
+        print(msg, file=sys.stderr, flush=True)
         raise subprocess.CalledProcessError(returncode, cmd)
     return stats
 
