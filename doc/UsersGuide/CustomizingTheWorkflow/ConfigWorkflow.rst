@@ -994,8 +994,9 @@ VX Parameters for Forecasts
    process) and, by default, their memory (``execution.memory``).
 
    To check whether these settings fit, look at the end of a task's log in ``$EXPTDIR/log``.  Each
-   job prints its elapsed time, the most memory it used at any one moment, and its memory limit
-   (the ``Job resources:`` line).  Jobs that run METplus tools also print the time and peak memory
+   job prints its elapsed time, the most memory it used at any one moment, its memory limit, and
+   how many of its processes were killed because it ran out of memory (the ``Job resources:``
+   line).  Jobs that run METplus tools also print the time and peak memory
    of each METplus run, and a summary of them.  See :numref:`Section %s <TaskResources>` for
    details.
 

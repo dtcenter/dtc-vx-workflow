@@ -33,7 +33,15 @@ class TestRunMetplus(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         (self.tmp / "ush").mkdir()
         self.fake = self.tmp / "ush" / "run_metplus.py"
-        env = mock.patch.dict(os.environ, {"METPLUS_ROOT": str(self.tmp)})
+        # Point the out-of-memory kill count at a fake cgroup in tmp, so the tests never see the
+        # real one; with nothing there, the count is not available.
+        self.cgroup = self.tmp / "cgroup"
+        self.proc_cgroup = self.tmp / "proc_self_cgroup"
+        env = mock.patch.dict(os.environ, {
+            "METPLUS_ROOT": str(self.tmp),
+            "REPORT_JOB_RESOURCES_CGROUP_ROOT": str(self.cgroup),
+            "REPORT_JOB_RESOURCES_PROC_CGROUP": str(self.proc_cgroup),
+        })
         env.start()
         self.addCleanup(env.stop)
 
@@ -102,6 +110,37 @@ class TestRunMetplus(unittest.TestCase):
         self.assertEqual(cm.exception.returncode, -signal.SIGKILL)
         self.assertIn("killed by SIGKILL", err.getvalue())
         self.assertIn("out of memory", err.getvalue())
+
+    def test_out_of_memory_exit_code_1(self) -> None:
+        """ As METplus reports it when the kernel kills the MET tool: exit code 1, while the
+        job's out-of-memory kill count goes up.  The report says the job ran out of memory. """
+        self.proc_cgroup.write_text("0::/job_9/step_batch/user/task_0\n")
+        events = self.cgroup / "job_9" / "step_batch" / "user" / "task_0" / "memory.events"
+        events.parent.mkdir(parents=True)
+        events.write_text("low 0\nhigh 0\nmax 120\noom 3\noom_kill 1\noom_group_kill 0\n")
+        self._fake_metplus(
+            f"open({str(events)!r}, 'w').write("
+            "'low 0\\nhigh 0\\nmax 150\\noom 5\\noom_kill 3\\noom_group_kill 0\\n')\n"
+            "sys.exit(1)")
+        with mock.patch("sys.stderr", new_callable=_StringIO) as err:
+            with self.assertRaises(subprocess.CalledProcessError) as cm:
+                run_metplus("common.conf", "tool.conf.0")
+        self.assertEqual(cm.exception.returncode, 1)
+        self.assertIn("tool.conf.0 exited with code 1", err.getvalue())
+        self.assertIn("the kernel killed 2 process(es) in this job", err.getvalue())
+
+    def test_failure_without_out_of_memory_kills(self) -> None:
+        """ With a cgroup v1 count that doesn't change, nothing is said about memory. """
+        self.proc_cgroup.write_text("4:memory:/slurm/job_9\n0::/\n")
+        oom_control = self.cgroup / "memory" / "slurm" / "job_9" / "memory.oom_control"
+        oom_control.parent.mkdir(parents=True)
+        oom_control.write_text("oom_kill_disable 0\nunder_oom 0\noom_kill 4\n")
+        self._fake_metplus("sys.exit(1)")
+        with mock.patch("sys.stderr", new_callable=_StringIO) as err:
+            with self.assertRaises(subprocess.CalledProcessError):
+                run_metplus("common.conf", "tool.conf.0")
+        self.assertIn("exited with code 1", err.getvalue())
+        self.assertNotIn("memory", err.getvalue())
 
 
 class _StringIO:
@@ -273,6 +312,30 @@ class TestReportJobResources(unittest.TestCase):
         result = self._run({"SLURM_JOB_ID": "9"})
         self.assertIn("peak memory 3.00 GiB (limit 12.00 GiB)", result.stdout)
         self.assertIn("cgroup v1 /slurm/uid_1/job_9/step_batch", result.stdout)
+
+    def test_out_of_memory_kills(self) -> None:
+        """ cgroup v2: the out-of-memory kill count of the job's cgroup is shown, with a
+        warning when it is not zero. """
+        self._write(self.proc_cgroup, "0::/job_9/step_batch/user/task_0\n")
+        cg = self.tmp / "cgroup" / "job_9" / "step_batch" / "user" / "task_0"
+        self._write(cg / "memory.peak", f"{32 * GIB}\n")
+        self._write(cg / "memory.events",
+                    "low 0\nhigh 0\nmax 812\noom 14\noom_kill 14\noom_group_kill 0\n")
+        self._write(self.tmp / "cgroup" / "job_9" / "memory.max", f"{32 * GIB}\n")
+        result = self._run({"SLURM_JOB_ID": "9"})
+        self.assertIn("(limit 32.00 GiB); out-of-memory kills 14; from cgroup v2", result.stdout)
+        self.assertIn("WARNING: the kernel killed 14 process(es)", result.stdout)
+
+    def test_no_out_of_memory_kills(self) -> None:
+        """ cgroup v1: a count of zero is shown, with no warning. """
+        self._write(self.proc_cgroup, "5:memory:/pbs/123\n")
+        cg = self.tmp / "cgroup" / "memory" / "pbs" / "123"
+        self._write(cg / "memory.max_usage_in_bytes", f"{3 * GIB}\n")
+        self._write(cg / "memory.limit_in_bytes", f"{8 * GIB}\n")
+        self._write(cg / "memory.oom_control", "oom_kill_disable 0\nunder_oom 0\noom_kill 0\n")
+        result = self._run({"PBS_JOBID": "123"})
+        self.assertIn("(limit 8.00 GiB); out-of-memory kills 0; from cgroup v1", result.stdout)
+        self.assertNotIn("WARNING", result.stdout)
 
     def test_not_available(self) -> None:
         """ With no readable cgroup memory files, it says so and succeeds. """
