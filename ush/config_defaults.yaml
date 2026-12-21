@@ -1320,8 +1320,10 @@ verification:
   # If empty, the variable is not set, so MET's default is used.  It can be
   # set separately for each tool with the MET_NC_COMPRESS setting in the
   # tool's section (e.g. genensprod.MET_NC_COMPRESS), which takes precedence
-  # over this value when it is not empty.  Compression helps most with GenEnsProd output, whose fields
-  # are mostly zero or missing.
+  # over this value when it is not empty.  Note: as of MET 13.0.0-beta2,
+  # GenEnsProd compresses only its ENS_VLD (valid member count) fields, and
+  # EnsembleStat and TC-RMW do not compress their netCDF output at all, so
+  # this saves little disk space for those tools.
   MET_NC_COMPRESS: ''
 
 pb2nc:
