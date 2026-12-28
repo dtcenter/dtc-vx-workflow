@@ -558,8 +558,11 @@ ensemble:
     # Off by default because it adds a lot of output.
     FLAG_EAS_WIDTH: false
     # The following settings all end up in the GenEnsProd conf file, prepended with "GEN_ENS_PROD_EAS_PROB_"
-    # A list of candidate widths (in number of gridpoints) in increasing order
-    WIDTH: '[ 3, 5, 7, 9, 11, 13, 15 ]'
+    # A list of candidate widths in increasing order.  Each width is the diameter of the
+    # neighborhood in grid points (an odd number, counting the center point), so on a 3-km
+    # grid, 27 is about a 25-mile radius, the radius SPC uses to verify its outlooks.
+    # GenEnsProd's run time grows with the number and size of the widths.
+    WIDTH: '[ 3, 7, 11, 15, 19, 23, 27 ]'
     # Valid shapes are CIRCLE or SQUARE
     SHAPE: 'CIRCLE'
     # A number between 0 and 1 specifying the required ratio of valid data in the neighborhood for an output value to be computed
@@ -1483,9 +1486,10 @@ genensprod:
   # VX_NPROCS).
   NPROCS: !int '{{ verification.VX_NPROCS }}'
   # Neighborhood settings for NEP and NMEP calculations.  NBRHD_PROB_WIDTH is the
-  # neighborhood width in grid points, either a single width (e.g. 27) or a list
-  # of widths (e.g. [9, 27]).  GenEnsProd writes NEP and NMEP fields for each
-  # width, and the ensprob tasks verify each of them.
+  # neighborhood width, i.e. its diameter in grid points (an odd number, counting
+  # the center point; on a 3-km grid, 27 is about a 25-mile radius), either a
+  # single width (e.g. 27) or a list of widths (e.g. [9, 27]).  GenEnsProd writes
+  # NEP and NMEP fields for each width, and the ensprob tasks verify each of them.
   NBRHD_PROB_WIDTH: 27
   NBRHD_PROB_SHAPE: CIRCLE
   NBRHD_PROB_VLD_THRESH: 0.0
