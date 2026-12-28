@@ -1112,13 +1112,14 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
             )
         )
     if git_info.untracked:
+        untracked = "\n  ".join(git_info.untracked)
         logger.warning(
             "The workflow clone has untracked files, which are not recorded with the "
-            "experiment:\n  " + "\n  ".join(git_info.untracked)
+            f"experiment:\n  {untracked}"
         )
     if git_info.hash:
-        logger.info(f"Workflow version: {git_info.hash} (branch {git_info.branch})"
-                    + (", with uncommitted changes" if git_info.dirty else ""))
+        dirty = ", with uncommitted changes" if git_info.dirty else ""
+        logger.info(f"Workflow version: {git_info.hash} (branch {git_info.branch}){dirty}")
 
     #
     # -----------------------------------------------------------------------
