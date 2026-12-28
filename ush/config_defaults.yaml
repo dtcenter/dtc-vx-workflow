@@ -534,16 +534,25 @@ ensemble:
     # Turns on NMEP calculations, Sets GEN_ENS_PROD_ENSEMBLE_FLAG_NMEP in GenEnsProd
     FLAG_NMEP: false
     # The following settings all end up in the GenEnsProd conf file, prepended with "GEN_ENS_PROD_NMEP_SMOOTH_"
-    # Width (in number of gridpoints) of the smoother applied to raw NMEP probability values.
-    # Must be a single value, not a list.
+    # Width of the smoother applied to the raw NMEP probabilities: the diameter of the
+    # smoothing neighborhood in grid points (odd).  Must be a single value, not a list.
+    # Not used when METHOD is GAUSSIAN (the GAUSSIAN_* settings below set that smoother's
+    # size), except that it appears in the names of the NMEP fields (e.g. ..._GAUSSIAN1).
     WIDTH: 1
     # Valid shapes are CIRCLE or SQUARE
     SHAPE: 'CIRCLE'
     # A number between 0 and 1 specifying the required ratio of valid data in the neighborhood for an output value to be computed
     VLD_THRESH: 0.0
-    # Smoother (interpolation method) applied to raw NMEP probability values
+    # Smoother (interpolation method) applied to raw NMEP probability values; NEAREST
+    # turns smoothing off
     METHOD: 'GAUSSIAN'
-    # No effect unless METHOD = GAUSSIAN
+    # Gaussian smoother, used only if METHOD is GAUSSIAN.  GAUSSIAN_DX is the grid spacing
+    # and GAUSSIAN_RADIUS the standard deviation (sigma) of the Gaussian, in the same units
+    # (e.g. km): MET uses sigma = GAUSSIAN_RADIUS / GAUSSIAN_DX grid points, and cuts the
+    # kernel off at 3.5 sigma.  The defaults are MET's, for an 81.27-km grid: on a 3-km
+    # grid they give sigma of about 1.5 grid points (about 4.4 km).  For a sigma of S km on
+    # a 3-km grid, set GAUSSIAN_DX: 3 and GAUSSIAN_RADIUS: S (an integer).  The cost grows
+    # with the kernel's area, i.e. with (sigma in grid points) squared.
     GAUSSIAN_DX: 81.27
     GAUSSIAN_RADIUS: 120
 
@@ -567,9 +576,15 @@ ensemble:
     SHAPE: 'CIRCLE'
     # A number between 0 and 1 specifying the required ratio of valid data in the neighborhood for an output value to be computed
     VLD_THRESH: 0.0
-    # Similarity criteria parameter α: related to the amount of bias tolerated. 0.5 is recommended.
+    # Similarity criterion alpha, between 0 and 1: at each point, EAS uses the smallest
+    # candidate width at which the mean distance between the members' fractional coverages
+    # is at most ALPHA, or the largest width if none is (e.g. where any member has no
+    # coverage).  0.5 is recommended (Blake et al. 2018, doi:10.1175/WAF-D-18-0035.1).
     ALPHA: 0.5
-    # Definitions for gaussian smoother applied to raw EAS probability values
+    # Gaussian smoother that MET always applies to the raw EAS probabilities (NEP gets no
+    # smoothing).  Same meaning as NMEP.GAUSSIAN_DX/RADIUS above: sigma is
+    # GAUSSIAN_RADIUS / GAUSSIAN_DX grid points, so the MET defaults below give only about
+    # 1.5 grid points on a 3-km grid.
     GAUSSIAN_DX: 81.27
     GAUSSIAN_RADIUS: 120
 
