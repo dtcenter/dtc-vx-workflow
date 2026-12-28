@@ -19,7 +19,7 @@ from textwrap import dedent
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-     get_vx_mask_grids_and_files, make_ensmean_var_list, merge_field_configs,
+     CUMULATIVE_FGS, get_vx_mask_grids_and_files, make_ensmean_var_list, merge_field_configs,
      render_metplus_confs, run_metplus, log_metplus_run_stats,
      log_output_size, setup_logging
      )
@@ -135,7 +135,7 @@ def gridstat_or_pointstat_ensmean(
     staging_dir = Path(exptdir, cdate, "stage", f"{met_filedir_name}_ensmean")
     os.makedirs(output_dir, exist_ok=True)
 
-    if obtype in ("CCPA", "NOHRSC"):
+    if field_group in CUMULATIVE_FGS:
         vx_intvl = vx_hr_start = accum_hh
     else:
         vx_intvl = vxcfg["VX_FCST_OUTPUT_INTVL_HRS"]
@@ -176,7 +176,7 @@ def gridstat_or_pointstat_ensmean(
                                          exclude=vxcfg.get("VX_FIELDS_EXCLUDE"))
 
     # Create the entries for forecast and variable names to pass to METplus conf file.
-    if field_group in ['APCP', 'ASNOW']:
+    if field_group in CUMULATIVE_FGS:
         fcst_level=f"A{accum_hh}"
     else:
         fcst_level="all"
