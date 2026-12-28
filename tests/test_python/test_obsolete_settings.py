@@ -44,6 +44,15 @@ class TestCheckForObsoleteSettings(unittest.TestCase):
         message = self._get_message(self._make_config(verification={"VX_MASK": ["FULL"]}))
         self.assertIn("VX_MASK has been renamed to verification:VX_MASKS", message)
 
+    def test_vx_obtype_sfc_upa(self):
+        """VX_OBTYPE_SFC_UPA is reported as replaced by
+        VX_OBTYPE_BY_FIELD_GROUP, with an example of how to replace it."""
+        message = self._get_message(self._make_config(
+            verification={"VX_OBTYPE_SFC_UPA": "GDAS"}))
+        self.assertIn("verification:VX_OBTYPE_SFC_UPA has been replaced by\n"
+                      "verification:VX_OBTYPE_BY_FIELD_GROUP", message)
+        self.assertIn("  VX_OBTYPE_BY_FIELD_GROUP:\n    SFC: GDAS\n    UPA: GDAS\n", message)
+
     def test_deterministic_known_key_only(self):
         """An old deterministic section with only gridstat settings is
         reported as moved, without an unknown-key message."""

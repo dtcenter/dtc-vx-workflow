@@ -134,12 +134,79 @@
         "VX_MASK_DIR": {
           "type": "string"
         },
-        "VX_OBTYPE_SFC_UPA": {
-          "enum": [
-            "NDAS",
-            "GDAS"
-          ],
-          "type": "string"
+        "VX_OBTYPE_BY_FIELD_GROUP": {
+          "additionalProperties": false,
+          "properties": {
+            "AOD": {
+              "enum": [
+                "AERONET"
+              ],
+              "type": "string"
+            },
+            "APCP": {
+              "enum": [
+                "CCPA"
+              ],
+              "type": "string"
+            },
+            "ASNOW": {
+              "enum": [
+                "NOHRSC"
+              ],
+              "type": "string"
+            },
+            "GOESADP": {
+              "enum": [
+                "GOESADP"
+              ],
+              "type": "string"
+            },
+            "GOESAOD": {
+              "enum": [
+                "GOESAOD"
+              ],
+              "type": "string"
+            },
+            "PM10": {
+              "enum": [
+                "AIRNOW"
+              ],
+              "type": "string"
+            },
+            "PM25": {
+              "enum": [
+                "AIRNOW"
+              ],
+              "type": "string"
+            },
+            "REFC": {
+              "enum": [
+                "MRMS"
+              ],
+              "type": "string"
+            },
+            "RETOP": {
+              "enum": [
+                "MRMS"
+              ],
+              "type": "string"
+            },
+            "SFC": {
+              "enum": [
+                "NDAS",
+                "GDAS"
+              ],
+              "type": "string"
+            },
+            "UPA": {
+              "enum": [
+                "NDAS",
+                "GDAS"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
         }
       }
     },

@@ -19,7 +19,9 @@ verification:
   # Verify SFC/UPA fields against GDAS (not NDAS) obs.  The locations of
   # the staged GDAS obs files are specified below by GDAS_OBS_DIR and
   # OBS_GDAS_FN_TEMPLATES.
-  VX_OBTYPE_SFC_UPA: "GDAS"
+  VX_OBTYPE_BY_FIELD_GROUP:
+    SFC: "GDAS"
+    UPA: "GDAS"
   #
   METPLUS_VERBOSITY_LEVEL: 5
   #

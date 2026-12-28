@@ -11,9 +11,11 @@ import json
 import unittest
 from pathlib import Path
 
+from uwtools.api.config import get_yaml_config
+
 from python_utils import (
     VALID_OBTYPES_BY_VALID_FG, CUMULATIVE_FGS, get_valid_fgs, get_valid_obtypes,
-    get_obtype_setting_name_by_fg, get_obtype_used_by_each_fg_to_verify, get_obtypes_used_in_expt
+    get_obtype_for_each_valid_fg, get_obtype_used_by_each_fg_to_verify, get_obtypes_used_in_expt
 )
 
 TOP_DIR = Path(__file__).resolve().parents[2]
@@ -59,76 +61,119 @@ class TestVxFieldGroups(unittest.TestCase):
             # or all instantaneous but never a mix.
             self.assertEqual(len(cumul), 1, msg=f"{obtype}: {fgs}")
 
-    def test_get_obtype_setting_name_by_fg(self):
-        """Each field group with more than one possible obs type, and no other, has a
-        setting."""
-        multi_obtype_fgs = [fg for fg, obtypes in VALID_OBTYPES_BY_VALID_FG.items()
-                            if len(obtypes) > 1]
-        self.assertEqual(get_obtype_setting_name_by_fg(),
-                         {fg: "VX_OBTYPE_SFC_UPA" for fg in multi_obtype_fgs})
+    def test_get_obtype_for_each_valid_fg(self):
+        """Every valid field group gets an obs type, in table order: the one set in
+        VX_OBTYPE_BY_FIELD_GROUP if it has an entry there, and its only possible one otherwise."""
+        for obtype_sfc_upa in ["NDAS", "GDAS"]:
+            with self.subTest(obtype_sfc_upa=obtype_sfc_upa):
+                vx_config = {"VX_OBTYPE_BY_FIELD_GROUP": {"SFC": obtype_sfc_upa,
+                                                          "UPA": obtype_sfc_upa,
+                                                          "REFC": "MRMS"}}
+                result = get_obtype_for_each_valid_fg(vx_config)
+                self.assertEqual(list(result.items()),
+                                 [("APCP", "CCPA"), ("ASNOW", "NOHRSC"), ("REFC", "MRMS"),
+                                  ("RETOP", "MRMS"), ("SFC", obtype_sfc_upa),
+                                  ("UPA", obtype_sfc_upa), ("AOD", "AERONET"),
+                                  ("PM25", "AIRNOW"), ("PM10", "AIRNOW"),
+                                  ("GOESAOD", "GOESAOD"), ("GOESADP", "GOESADP")])
+
+    def test_get_obtype_for_each_valid_fg_invalid_obtype(self):
+        """An obs type that the field group can't be verified against is an error."""
+        vx_config = {"VX_OBTYPE_BY_FIELD_GROUP": {"SFC": "NDAS", "UPA": "NDAS",
+                                                  "APCP": "MRMS"}}
+        with self.assertRaisesRegex(ValueError, "field group APCP to 'MRMS'"):
+            get_obtype_for_each_valid_fg(vx_config)
+
+    def test_get_obtype_for_each_valid_fg_missing_entry(self):
+        """A field group with more than one possible obs type must have an entry, even if it
+        is not verified."""
+        for vx_obtype_by_fg in [{}, {"SFC": "NDAS"}]:
+            with self.subTest(vx_obtype_by_fg=vx_obtype_by_fg):
+                vx_config = {"VX_OBTYPE_BY_FIELD_GROUP": vx_obtype_by_fg}
+                with self.assertRaisesRegex(ValueError, "has no entry"):
+                    get_obtype_for_each_valid_fg(vx_config)
 
     def test_get_obtype_used_by_each_fg_to_verify(self):
-        """SFC and UPA get the obs type selected by VX_OBTYPE_SFC_UPA, the other field groups
-        get their only obs type, and the keys are in VX_FIELD_GROUPS order."""
+        """The field groups to verify get the obs types of get_obtype_for_each_valid_fg(), and
+        the keys are in VX_FIELD_GROUPS order."""
         for obtype_sfc_upa in ["NDAS", "GDAS"]:
-            with self.subTest(VX_OBTYPE_SFC_UPA=obtype_sfc_upa):
+            with self.subTest(obtype_sfc_upa=obtype_sfc_upa):
                 vx_config = {"VX_FIELD_GROUPS": ["UPA", "APCP", "REFC", "SFC", "PM25"],
-                             "VX_OBTYPE_SFC_UPA": obtype_sfc_upa}
+                             "VX_OBTYPE_BY_FIELD_GROUP": {"SFC": obtype_sfc_upa,
+                                                          "UPA": obtype_sfc_upa}}
                 result = get_obtype_used_by_each_fg_to_verify(vx_config)
                 self.assertEqual(list(result.items()),
                                  [("UPA", obtype_sfc_upa), ("APCP", "CCPA"),
                                   ("REFC", "MRMS"), ("SFC", obtype_sfc_upa),
                                   ("PM25", "AIRNOW")])
 
-    def test_get_obtype_used_by_each_fg_to_verify_setting_unused(self):
-        """VX_OBTYPE_SFC_UPA is not needed when neither SFC nor UPA is verified."""
-        vx_config = {"VX_FIELD_GROUPS": ["ASNOW", "AOD", "GOESADP"]}
-        self.assertEqual(get_obtype_used_by_each_fg_to_verify(vx_config),
-                         {"ASNOW": "NOHRSC", "AOD": "AERONET", "GOESADP": "GOESADP"})
-
     def test_get_obtype_used_by_each_fg_to_verify_empty(self):
         """No field groups to verify give an empty dictionary."""
-        self.assertEqual(get_obtype_used_by_each_fg_to_verify({"VX_FIELD_GROUPS": []}), {})
+        vx_config = {"VX_FIELD_GROUPS": [],
+                     "VX_OBTYPE_BY_FIELD_GROUP": {"SFC": "NDAS", "UPA": "NDAS"}}
+        self.assertEqual(get_obtype_used_by_each_fg_to_verify(vx_config), {})
 
     def test_get_obtype_used_by_each_fg_to_verify_invalid_obtype(self):
-        """A setting value that the field group can't be verified against is an error."""
-        vx_config = {"VX_FIELD_GROUPS": ["SFC"], "VX_OBTYPE_SFC_UPA": "MRMS"}
-        with self.assertRaisesRegex(ValueError, "VX_OBTYPE_SFC_UPA is set to 'MRMS'"):
+        """The error for an obs type that the field group can't be verified against is raised
+        here too."""
+        vx_config = {"VX_FIELD_GROUPS": ["SFC"],
+                     "VX_OBTYPE_BY_FIELD_GROUP": {"SFC": "MRMS", "UPA": "NDAS"}}
+        with self.assertRaisesRegex(ValueError, "field group SFC to 'MRMS'"):
             get_obtype_used_by_each_fg_to_verify(vx_config)
 
     def test_get_obtypes_used_in_expt(self):
         """The obs types used are listed once each, in get_valid_obtypes() order (not
         VX_FIELD_GROUPS order), and unused ones are left out."""
         for obtype_sfc_upa in ["NDAS", "GDAS"]:
-            with self.subTest(VX_OBTYPE_SFC_UPA=obtype_sfc_upa):
+            with self.subTest(obtype_sfc_upa=obtype_sfc_upa):
                 vx_config = {"VX_FIELD_GROUPS": ["PM10", "UPA", "RETOP", "SFC", "APCP", "REFC"],
-                             "VX_OBTYPE_SFC_UPA": obtype_sfc_upa}
+                             "VX_OBTYPE_BY_FIELD_GROUP": {"SFC": obtype_sfc_upa,
+                                                          "UPA": obtype_sfc_upa}}
                 self.assertEqual(get_obtypes_used_in_expt(vx_config),
                                  ["CCPA", "MRMS", obtype_sfc_upa, "AIRNOW"])
 
     def test_get_obtypes_used_in_expt_empty(self):
         """No field groups to verify give no obs types."""
-        self.assertEqual(get_obtypes_used_in_expt({"VX_FIELD_GROUPS": []}), [])
+        vx_config = {"VX_FIELD_GROUPS": [],
+                     "VX_OBTYPE_BY_FIELD_GROUP": {"SFC": "NDAS", "UPA": "NDAS"}}
+        self.assertEqual(get_obtypes_used_in_expt(vx_config), [])
 
     def test_get_obtypes_used_in_expt_invalid_obtype(self):
         """The error for a setting value that the field group can't be verified against is
         raised here too."""
-        vx_config = {"VX_FIELD_GROUPS": ["UPA"], "VX_OBTYPE_SFC_UPA": "CCPA"}
-        with self.assertRaisesRegex(ValueError, "VX_OBTYPE_SFC_UPA is set to 'CCPA'"):
+        vx_config = {"VX_FIELD_GROUPS": ["UPA"],
+                     "VX_OBTYPE_BY_FIELD_GROUP": {"SFC": "NDAS", "UPA": "CCPA"}}
+        with self.assertRaisesRegex(ValueError, "field group UPA to 'CCPA'"):
             get_obtypes_used_in_expt(vx_config)
 
     def test_schema_matches_table(self):
-        """The VX_FIELD_GROUPS values allowed by the schema are the valid field groups, and the
-        values allowed for each obs type setting are the obs types of its field groups."""
+        """The VX_FIELD_GROUPS values allowed by the schema are the valid field groups, and
+        VX_OBTYPE_BY_FIELD_GROUP allows an entry for each valid field group (and no other key),
+        with that field group's possible obs types as its allowed values."""
         with open(TOP_DIR / "ush" / "experiment.jsonschema", encoding="utf-8") as f:
             schema = json.load(f)
         vx_props = schema["properties"]["verification"]["properties"]
         self.assertEqual(sorted(vx_props["VX_FIELD_GROUPS"]["items"]["enum"]),
                          sorted(get_valid_fgs()))
-        for fg, setting_name in get_obtype_setting_name_by_fg().items():
+        obtype_by_fg_schema = vx_props["VX_OBTYPE_BY_FIELD_GROUP"]
+        self.assertIs(obtype_by_fg_schema["additionalProperties"], False)
+        self.assertEqual(sorted(obtype_by_fg_schema["properties"]), sorted(get_valid_fgs()))
+        for fg, possible_obtypes in VALID_OBTYPES_BY_VALID_FG.items():
             with self.subTest(fg=fg):
-                self.assertEqual(sorted(vx_props[setting_name]["enum"]),
-                                 sorted(VALID_OBTYPES_BY_VALID_FG[fg]))
+                self.assertEqual(sorted(obtype_by_fg_schema["properties"][fg]["enum"]),
+                                 sorted(possible_obtypes))
+
+    def test_default_obtype_by_fg(self):
+        """The default VX_OBTYPE_BY_FIELD_GROUP in config_defaults.yaml has an entry for each
+        field group with more than one possible obs type, and each of its entries is valid."""
+        vx_config = get_yaml_config(TOP_DIR / "ush" / "config_defaults.yaml")["verification"]
+        default_obtype_by_fg = vx_config["VX_OBTYPE_BY_FIELD_GROUP"]
+        for fg, possible_obtypes in VALID_OBTYPES_BY_VALID_FG.items():
+            if len(possible_obtypes) > 1:
+                self.assertIn(fg, default_obtype_by_fg)
+        for fg, obtype in default_obtype_by_fg.items():
+            with self.subTest(fg=fg):
+                self.assertIn(obtype, VALID_OBTYPES_BY_VALID_FG[fg])
 
 
 if __name__ == "__main__":
