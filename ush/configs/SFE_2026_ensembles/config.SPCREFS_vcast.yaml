@@ -11,7 +11,6 @@ workflow:
   - parm/wflow/preprocessing.yaml
   - parm/wflow/verify_det.yaml
   - parm/wflow/verify_ens.yaml
-  - parm/wflow/vcast.yaml
   EXPTDIR: /scratch3/BMC/gsd-fv3-dev/Michael.Kavulich/RRFS_MPAS_testing/runs/SPC_REFS_vcast
   USE_CRON_TO_RELAUNCH: false
   VERBOSE: false
