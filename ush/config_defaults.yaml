@@ -527,8 +527,8 @@ ensemble:
   NUM_ENS_BINS: !int '{{ ensemble.NUM_ENS_MEMBERS + 1 }}'
   ENS_TIME_LAG_HRS: !list '[ {% for m in range([1,ensemble.NUM_ENS_MEMBERS]|max) %} 0, {% endfor %} ]'
 
-    # Config file settings for these various metrics are described in the GenEnsProd chapter of the MET Users Guide:
-    # https://metplus.readthedocs.io/projects/met/en/develop/Users_Guide/gen-ens-prod.html
+  # Config file settings for these various metrics are described in the GenEnsProd chapter of the MET Users Guide:
+  # https://metplus.readthedocs.io/projects/met/en/develop/Users_Guide/gen-ens-prod.html
   # NMEP settings
   NMEP:
     # Turns on NMEP calculations, Sets GEN_ENS_PROD_ENSEMBLE_FLAG_NMEP in GenEnsProd
