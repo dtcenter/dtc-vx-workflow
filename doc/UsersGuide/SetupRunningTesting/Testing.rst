@@ -152,10 +152,10 @@ For each specified test, ``run_we2e_tests.py`` will generate a new experiment di
    ----------------------------------------------------------------------------------------------------
    Experiment name                                                  | Status    | Estimated core hours used 
    ----------------------------------------------------------------------------------------------------
-   MET_ensemble_verification_20260403181001                           COMPLETE               0.66
+   MET_ensemble_verification_20260403181001                           COMPLETE               0.99
    HAFS-A_20260403181012                                              COMPLETE               0.05
    ----------------------------------------------------------------------------------------------------
-   Total                                                              COMPLETE               0.71
+   Total                                                              COMPLETE               1.04
    
    Detailed summary written to /user/home/expt_dirs/WE2E_summary_20260403181920.txt
 
@@ -171,86 +171,86 @@ The progress of ``monitor_jobs()`` is tracked in a WE2E status file, ``WE2E_stat
    ----------------------------------------------------------------------------------------------------
    Experiment name                                                  | Status    | Core hours used 
    ----------------------------------------------------------------------------------------------------
-   MET_ensemble_verification_20260403181001                           COMPLETE               0.66
+   MET_ensemble_verification_20260403181001                           COMPLETE               0.99
    HAFS-A_20260403181012                                              COMPLETE               0.05
    ----------------------------------------------------------------------------------------------------
-   Total                                                              COMPLETE               0.71
+   Total                                                              COMPLETE               1.04
    
    Detailed summary of each experiment:
    
    ----------------------------------------------------------------------------------------------------
    Detailed summary of experiment MET_ensemble_verification_20260403181001
    in directory /user/home/expt_dirs/MET_ensemble_verification
-                                           | Status    | Walltime   | Estimated core hours used
+                                                   | Status    | Walltime   | Estimated core hours used
    ----------------------------------------------------------------------------------------------------
-   get_obs_ccpa_202105120000                 SUCCEEDED          21.0           0.01
-   get_obs_mrms_202105120000                 SUCCEEDED          20.0           0.01
-   get_obs_ndas_202105120000                 SUCCEEDED          20.0           0.01
-   check_for_fcst_files_mem001_202105121200  SUCCEEDED          23.0           0.01
-   check_for_fcst_files_mem002_202105121200  SUCCEEDED          23.0           0.01
-   run_MET_Pb2nc_obs_NDAS_202105120000       SUCCEEDED          32.0           0.01
-   run_MET_PcpCombine_APCP01h_obs_CCPA_2021  SUCCEEDED          15.0           0.00
-   run_MET_PcpCombine_APCP03h_obs_CCPA_2021  SUCCEEDED          11.0           0.00
-   run_MET_PcpCombine_APCP06h_obs_CCPA_2021  SUCCEEDED          12.0           0.00
-   run_MET_GenEnsProd_vx_REFC_202105121200   SUCCEEDED          23.0           0.01
-   run_MET_GenEnsProd_vx_RETOP_202105121200  SUCCEEDED          23.0           0.01
-   run_MET_GenEnsProd_vx_SFC_202105121200    SUCCEEDED          56.0           0.02
-   run_MET_GenEnsProd_vx_UPA_202105121200    SUCCEEDED          88.0           0.02
-   run_MET_EnsembleStat_vx_REFC_20210512120  SUCCEEDED          66.0           0.02
-   run_MET_EnsembleStat_vx_RETOP_2021051212  SUCCEEDED          73.0           0.02
-   run_MET_GridStat_vx_REFC_ensprob_2021051  SUCCEEDED         415.0           0.12
-   run_MET_GridStat_vx_RETOP_ensprob_202105  SUCCEEDED         482.0           0.13
-   run_MET_PcpCombine_APCP01h_fcst_mem001_2  SUCCEEDED          15.0           0.00
-   run_MET_PcpCombine_APCP01h_fcst_mem002_2  SUCCEEDED          14.0           0.00
-   run_MET_PcpCombine_APCP03h_fcst_mem001_2  SUCCEEDED          12.0           0.00
-   run_MET_PcpCombine_APCP03h_fcst_mem002_2  SUCCEEDED          12.0           0.00
-   run_MET_PcpCombine_APCP06h_fcst_mem001_2  SUCCEEDED          11.0           0.00
-   run_MET_PcpCombine_APCP06h_fcst_mem002_2  SUCCEEDED          10.0           0.00
-   run_MET_GridStat_vx_REFC_mem001_20210512  SUCCEEDED          90.0           0.03
-   run_MET_GridStat_vx_RETOP_mem001_2021051  SUCCEEDED          98.0           0.03
-   run_MET_GridStat_vx_REFC_mem002_20210512  SUCCEEDED          90.0           0.03
-   run_MET_GridStat_vx_RETOP_mem002_2021051  SUCCEEDED          97.0           0.03
-   run_MET_PointStat_vx_SFC_mem001_20210512  SUCCEEDED          35.0           0.01
-   run_MET_PointStat_vx_SFC_mem002_20210512  SUCCEEDED          34.0           0.01
-   run_MET_PointStat_vx_UPA_mem001_20210512  SUCCEEDED          48.0           0.01
-   run_MET_PointStat_vx_UPA_mem002_20210512  SUCCEEDED          47.0           0.01
-   run_MET_GridStat_vx_APCP01h_mem001_20210  SUCCEEDED          10.0           0.00
-   run_MET_GridStat_vx_APCP01h_mem002_20210  SUCCEEDED           9.0           0.00
-   run_MET_GridStat_vx_APCP03h_mem001_20210  SUCCEEDED           8.0           0.00
-   run_MET_GridStat_vx_APCP03h_mem002_20210  SUCCEEDED           7.0           0.00
-   run_MET_GridStat_vx_APCP06h_mem001_20210  SUCCEEDED           6.0           0.00
-   run_MET_GridStat_vx_APCP06h_mem002_20210  SUCCEEDED           6.0           0.00
-   run_MET_GenEnsProd_vx_APCP01h_2021051212  SUCCEEDED          18.0           0.01
-   run_MET_GenEnsProd_vx_APCP03h_2021051212  SUCCEEDED          13.0           0.00
-   run_MET_GenEnsProd_vx_APCP06h_2021051212  SUCCEEDED          11.0           0.00
-   run_MET_EnsembleStat_vx_SFC_202105121200  SUCCEEDED          52.0           0.01
-   run_MET_PointStat_vx_SFC_ensmean_2021051  SUCCEEDED          31.0           0.01
-   run_MET_PointStat_vx_SFC_ensprob_2021051  SUCCEEDED          46.0           0.01
-   run_MET_EnsembleStat_vx_APCP03h_20210512  SUCCEEDED          16.0           0.00
-   run_MET_EnsembleStat_vx_APCP06h_20210512  SUCCEEDED          13.0           0.00
-   run_MET_GridStat_vx_APCP03h_ensmean_2021  SUCCEEDED          11.0           0.00
-   run_MET_GridStat_vx_APCP06h_ensmean_2021  SUCCEEDED          10.0           0.00
-   run_MET_GridStat_vx_APCP03h_ensprob_2021  SUCCEEDED          13.0           0.00
-   run_MET_GridStat_vx_APCP06h_ensprob_2021  SUCCEEDED          11.0           0.00
-   run_MET_EnsembleStat_vx_APCP01h_20210512  SUCCEEDED          31.0           0.01
-   run_MET_GridStat_vx_APCP01h_ensmean_2021  SUCCEEDED          15.0           0.00
-   run_MET_GridStat_vx_APCP01h_ensprob_2021  SUCCEEDED          20.0           0.01
-   run_MET_EnsembleStat_vx_UPA_202105121200  SUCCEEDED          35.0           0.01
-   run_MET_PointStat_vx_UPA_ensmean_2021051  SUCCEEDED          31.0           0.01
-   run_MET_PointStat_vx_UPA_ensprob_2021051  SUCCEEDED          38.0           0.01
+   get_obs_CCPA_202105120000                         SUCCEEDED          22.0           0.01
+   get_obs_MRMS_202105120000                         SUCCEEDED          22.0           0.01
+   get_obs_NDAS_202105120000                         SUCCEEDED          22.0           0.01
+   check_for_fcst_files_mem000_202105121200          SUCCEEDED           8.0           0.00
+   check_for_fcst_files_mem001_202105121200          SUCCEEDED           7.0           0.00
+   PB2NC_obs_NDAS_202105120000                       SUCCEEDED          39.0           0.01
+   PcpCombine_obs_CCPA_APCP01h_202105121200          SUCCEEDED          14.0           0.00
+   PcpCombine_obs_CCPA_APCP03h_202105121200          SUCCEEDED          11.0           0.00
+   PcpCombine_obs_CCPA_APCP06h_202105121200          SUCCEEDED          10.0           0.00
+   PcpCombine_fcst_APCP01h_mem001_202105121200       SUCCEEDED          13.0           0.00
+   PcpCombine_fcst_APCP03h_mem001_202105121200       SUCCEEDED          10.0           0.00
+   PcpCombine_fcst_APCP06h_mem001_202105121200       SUCCEEDED          11.0           0.00
+   GridStat_REFC_vs_MRMS_mem001_202105121200         SUCCEEDED          40.0           0.04
+   GridStat_RETOP_vs_MRMS_mem001_202105121200        SUCCEEDED          48.0           0.05
+   GenEnsProd_fcst_REFC_202105121200                 SUCCEEDED          35.0           0.01
+   GenEnsProd_fcst_RETOP_202105121200                SUCCEEDED          36.0           0.01
+   GenEnsProd_fcst_SFC_202105121200                  SUCCEEDED         138.0           0.04
+   GenEnsProd_fcst_UPA_202105121200                  SUCCEEDED         227.0           0.06
+   PcpCombine_fcst_APCP01h_mem000_202105121200       SUCCEEDED          12.0           0.00
+   PcpCombine_fcst_APCP03h_mem000_202105121200       SUCCEEDED          10.0           0.00
+   PcpCombine_fcst_APCP06h_mem000_202105121200       SUCCEEDED          10.0           0.00
+   GridStat_APCP01h_vs_CCPA_mem001_202105121200      SUCCEEDED          10.0           0.01
+   GridStat_APCP03h_vs_CCPA_mem001_202105121200      SUCCEEDED           9.0           0.01
+   GridStat_APCP06h_vs_CCPA_mem001_202105121200      SUCCEEDED           9.0           0.01
+   GridStat_REFC_vs_MRMS_mem000_202105121200         SUCCEEDED          35.0           0.04
+   GridStat_RETOP_vs_MRMS_mem000_202105121200        SUCCEEDED          43.0           0.05
+   PointStat_SFC_vs_NDAS_mem000_202105121200         SUCCEEDED          18.0           0.02
+   PointStat_SFC_vs_NDAS_mem001_202105121200         SUCCEEDED          26.0           0.03
+   PointStat_UPA_vs_NDAS_mem000_202105121200         SUCCEEDED          31.0           0.03
+   PointStat_UPA_vs_NDAS_mem001_202105121200         SUCCEEDED          32.0           0.04
+   EnsembleStat_REFC_vs_MRMS_202105121200            SUCCEEDED          73.0           0.02
+   GridStat_REFC_vs_MRMS_ensprob_202105121200        SUCCEEDED         508.0           0.14
+   EnsembleStat_RETOP_vs_MRMS_202105121200           SUCCEEDED          99.0           0.03
+   GridStat_RETOP_vs_MRMS_ensprob_202105121200       SUCCEEDED         693.0           0.19
+   GridStat_APCP01h_vs_CCPA_mem000_202105121200      SUCCEEDED          11.0           0.01
+   GridStat_APCP03h_vs_CCPA_mem000_202105121200      SUCCEEDED          10.0           0.01
+   GridStat_APCP06h_vs_CCPA_mem000_202105121200      SUCCEEDED          10.0           0.01
+   GenEnsProd_fcst_APCP01h_202105121200              SUCCEEDED          30.0           0.01
+   GenEnsProd_fcst_APCP03h_202105121200              SUCCEEDED          17.0           0.00
+   GenEnsProd_fcst_APCP06h_202105121200              SUCCEEDED          12.0           0.00
+   EnsembleStat_APCP01h_vs_CCPA_202105121200         SUCCEEDED          22.0           0.01
+   EnsembleStat_APCP03h_vs_CCPA_202105121200         SUCCEEDED          12.0           0.00
+   EnsembleStat_APCP06h_vs_CCPA_202105121200         SUCCEEDED           9.0           0.00
+   GridStat_APCP01h_vs_CCPA_ensmean_202105121200     SUCCEEDED          14.0           0.00
+   GridStat_APCP03h_vs_CCPA_ensmean_202105121200     SUCCEEDED           9.0           0.00
+   GridStat_APCP06h_vs_CCPA_ensmean_202105121200     SUCCEEDED           8.0           0.00
+   GridStat_APCP01h_vs_CCPA_ensprob_202105121200     SUCCEEDED          20.0           0.01
+   GridStat_APCP03h_vs_CCPA_ensprob_202105121200     SUCCEEDED          11.0           0.00
+   GridStat_APCP06h_vs_CCPA_ensprob_202105121200     SUCCEEDED           9.0           0.00
+   EnsembleStat_SFC_vs_NDAS_202105121200             SUCCEEDED          54.0           0.01
+   PointStat_SFC_vs_NDAS_ensmean_202105121200        SUCCEEDED          28.0           0.01
+   PointStat_SFC_vs_NDAS_ensprob_202105121200        SUCCEEDED          52.0           0.01
+   EnsembleStat_UPA_vs_NDAS_202105121200             SUCCEEDED          41.0           0.01
+   PointStat_UPA_vs_NDAS_ensmean_202105121200        SUCCEEDED          32.0           0.01
+   PointStat_UPA_vs_NDAS_ensprob_202105121200        SUCCEEDED          42.0           0.01
    ----------------------------------------------------------------------------------------------------
-   Total                                     COMPLETE                          0.66
+   Total                                             COMPLETE                          0.99
    
    ----------------------------------------------------------------------------------------------------
    Detailed summary of experiment HAFS-A_20260403181012
    in directory /user/home/expt_dirs/HAFS-A
-                                           | Status    | Walltime   | Estimated core hours used
+                                                   | Status    | Walltime   | Estimated core hours used
    ----------------------------------------------------------------------------------------------------
-   tcpairs_202309051200                      SUCCEEDED          12.0           0.00
-   tcstat_202309051200                       SUCCEEDED           6.0           0.00
-   tcrmw_202309051200                        SUCCEEDED         183.0           0.05
+   TCPairs_202309051200                              SUCCEEDED          12.0           0.00
+   TCStat_202309051200                               SUCCEEDED           6.0           0.00
+   TCRMW_202309051200                                SUCCEEDED         183.0           0.05
    ----------------------------------------------------------------------------------------------------
-   Total                                     COMPLETE                          0.05
+   Total                                             COMPLETE                          0.05
 
 
 One might have noticed the line during the experiment run that reads "Use ctrl-c to pause job submission/monitoring". The ``monitor_jobs()`` function (called automatically after all experiments are generated) is designed to be easily paused and re-started if necessary. To stop actively submitting jobs, simply quit the script using ``ctrl-c`` to stop the function, and a short message will appear explaining how to continue the experiment:

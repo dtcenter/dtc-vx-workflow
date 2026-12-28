@@ -22,7 +22,7 @@
 #
 # Example:
 #   check_flag_file_presence.sh "/path/to/wflow_flag_files" \
-#     "get_obs_ccpa_*_complete.txt" 20260201 20260202 20260205
+#     "get_obs_CCPA_*_complete.txt" 20260201 20260202 20260205
 #
 if [ $# -lt 3 ]; then
   echo "Usage: $(basename "$0") <wflow_flag_files_dir> <flag_file_pattern> <obs_day> [<obs_day> ...]" >&2
