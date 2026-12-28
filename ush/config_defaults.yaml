@@ -1438,7 +1438,7 @@ pointstat_ensprob:
   # Runtime settings for ensemble prob POINTSTAT jobs
   execution:
     walltime: 01:00:00
-    memory: '{{ 2 * pointstat_ensprob.NPROCS }}G'
+    memory: '{{ 6 * pointstat_ensprob.NPROCS }}G'
     tries: 1
   # Number of processes to run in parallel in each ensemble-probability
   # PointStat job; each process runs PointStat (through METplus) on its share of
