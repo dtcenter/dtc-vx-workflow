@@ -1000,6 +1000,23 @@ VX Parameters for Forecasts
    of each METplus run, and a summary of them.  See :numref:`Section %s <TaskResources>` for
    details.
 
+``MET_NC_COMPRESS``: (Default: ``''``)
+   Compression (deflate) level of the netCDF files that the MET tools write, from 0 (no
+   compression, MET's default) to 9 (smallest files, but slowest to write and read).  The
+   workflow passes it to MET as the ``MET_NC_COMPRESS`` environment variable; if it is empty, the
+   variable is not set, so MET's default is used.  To use a different level for one tool, set
+   ``MET_NC_COMPRESS`` in that tool's section (e.g. ``genensprod.MET_NC_COMPRESS``), which takes
+   precedence over this value when it is not empty (the default).  Tools without a
+   section of their own (PcpCombine, ASCII2NC) use this value.  Low levels (1 to 4) usually give
+   most of the reduction for little extra time.
+
+   .. note::
+      As of MET 13.0.0-beta2, not every tool applies this setting to all of its output.
+      GenEnsProd compresses only its ``ENS_VLD`` (valid member count) fields, which are a small
+      part of each file, so its files are only a few percent smaller even at level 9.  Its other
+      fields, which are mostly zero or missing, would shrink to about a quarter of their size at
+      level 1 if they were compressed.  EnsembleStat and TC-RMW do not compress their netCDF output.
+
 
 .. _TaskSpecificSections:
 

@@ -22,7 +22,7 @@ import uwtools.api.config as uwconfig
 from python_utils import (
      get_vx_mask_grids_and_files, make_ensprob_var_list, merge_field_configs,
      render_metplus_confs, run_metplus, log_metplus_run_stats,
-     log_output_size, setup_logging
+     log_output_size, setup_logging, set_met_nc_compress
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -132,6 +132,7 @@ def gridstat_or_pointstat_ensprob(
 
     # Load "gridstat_ensprob" or "pointstat_ensprob" config section depending on what we're running
     taskcfg = cfg[f"{metplus_tool_camel_case.lower()}_ensprob"]
+    set_met_nc_compress(cfg, f"{metplus_tool_camel_case.lower()}_ensprob")
 
     output_dir = Path(exptdir, cdate, "metprd", f"{metplus_tool_camel_case}_ensprob")
     staging_dir = Path(exptdir, cdate, "stage", f"{met_filedir_name}_ensprob")

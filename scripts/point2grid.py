@@ -17,7 +17,7 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
     get_ensmem_info, render_metplus_confs, run_metplus, log_metplus_run_stats,
-    setup_logging
+    setup_logging, set_met_nc_compress
 )
 from set_leadhrs import set_leadhrs
 
@@ -154,6 +154,7 @@ def point2grid(config_file,cdate,obs_dir,field_group,obtype,fcst_level):
                'input_level_fcst': fcst_level,
                }
 
+    set_met_nc_compress(cfg, "point2grid")
     numprocs=int(cfg['point2grid']['NPROCS'])
     conf_files = render_metplus_confs(cfg,settings,metplus_config_tmpl_fn,vx_leadhr_list,numprocs)
     lgr.debug(f"{conf_files=}")

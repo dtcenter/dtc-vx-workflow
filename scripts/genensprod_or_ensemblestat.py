@@ -22,7 +22,7 @@ import uwtools.api.config as uwconfig
 from python_utils import (
      get_ensmem_info, get_vx_mask_grids_and_files, make_var_list, merge_field_configs,
      render_metplus_confs, run_metplus, log_metplus_run_stats,
-     log_output_size, setup_logging
+     log_output_size, setup_logging, set_met_nc_compress
      )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -81,6 +81,7 @@ def genensprod_or_ensemblestat(
     enscfg = cfg["ensemble"]
     # Need to load genensprod or ensemblestat config section depending on what we're running
     taskcfg = cfg[metplus_tool_camel_case.lower()]
+    set_met_nc_compress(cfg, metplus_tool_camel_case.lower())
 
     if metplus_tool_name == "ensemble_stat":
         if not Path(obs_dir).is_dir():

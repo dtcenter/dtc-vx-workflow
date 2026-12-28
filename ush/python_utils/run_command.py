@@ -225,3 +225,43 @@ def log_output_size(logger, output_dir, name_contains, since):
         return
     logger.info(f"Output written: {nfiles} file(s), {_gib(nbytes):.3f} GiB "
                 f"in {output_dir} (names containing '{name_contains}')")
+
+
+def set_met_nc_compress(cfg, section=None):
+    """Sets the MET_NC_COMPRESS environment variable, which MET reads for the compression
+    (deflate) level of the netCDF files it writes, from 0 (none, MET's default) to 9 (smallest
+    files, slowest), for the METplus runs this process starts.
+
+    The value is the MET_NC_COMPRESS setting of the tool's section of the configuration (e.g.
+    genensprod.MET_NC_COMPRESS) if it has one, and verification.MET_NC_COMPRESS otherwise.  If
+    the value is empty, the environment is not changed.  A tool's "-compress" command-line
+    option, if METplus passes one, takes precedence over this variable.
+
+    Args:
+        cfg (dict): The experiment configuration (var_defns.yaml)
+        section (str): The tool's section of the configuration, or None for tools without one
+    Returns:
+        The level that was set, or None
+    Raises:
+        ValueError: if the value is not an integer from 0 to 9
+    """
+    def _get(sect):
+        value = (cfg.get(sect) or {}).get("MET_NC_COMPRESS") if sect else None
+        return None if value is None or str(value).strip() == "" else value
+
+    where = f"{section}.MET_NC_COMPRESS"
+    value = _get(section)
+    if value is None:
+        where = "verification.MET_NC_COMPRESS"
+        value = _get("verification")
+    if value is None:
+        return None
+    try:
+        level = int(str(value).strip())
+    except ValueError:
+        level = -1
+    if not 0 <= level <= 9:
+        raise ValueError(f"{where} must be an integer from 0 to 9 (or empty), not {value!r}")
+    os.environ["MET_NC_COMPRESS"] = str(level)
+    logging.getLogger(__name__).info(f"MET_NC_COMPRESS={level} (from {where})")
+    return level

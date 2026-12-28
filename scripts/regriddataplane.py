@@ -17,7 +17,7 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
     get_ensmem_info, setup_logging, render_metplus_confs, run_metplus,
-    log_metplus_run_stats
+    log_metplus_run_stats, set_met_nc_compress
 )
 from set_leadhrs import set_leadhrs
 
@@ -144,6 +144,7 @@ def regrid_data_plane(config_file,cdate,field_group,obtype):
                'level': 'L550'
                }
 
+    set_met_nc_compress(cfg, "regriddataplane")
     numprocs=rdpcfg['NPROCS']
     conf_files = render_metplus_confs(cfg,settings,metplus_config_tmpl_fn,vx_leadhr_list,numprocs)
     lgr.debug(f"{conf_files=}")

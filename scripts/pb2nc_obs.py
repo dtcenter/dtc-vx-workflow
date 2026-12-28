@@ -18,7 +18,7 @@ import uwtools.api.config as uwconfig
 # Import utilities and helpers
 from python_utils import (
     eval_metplus_dt_tmpl, render_metplus_confs, setup_logging, run_metplus,
-    log_metplus_run_stats
+    log_metplus_run_stats, set_met_nc_compress
 )
 
 
@@ -110,6 +110,7 @@ def pb2nc(config_file: str, cycle_date: str, obtype: str, verbose: bool = False)
         "obtype": obtype,
     }
 
+    set_met_nc_compress(cfg, metplus_tool_camel_case.lower())
     numprocs = int(cfg[metplus_tool_camel_case.lower()]["NPROCS"])
     # Render the configuration file using the template
     conf_files = render_metplus_confs(

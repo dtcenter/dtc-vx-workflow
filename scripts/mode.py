@@ -17,7 +17,7 @@ import uwtools.api.config as uwconfig
 
 from python_utils import (
     get_ensmem_info, get_vx_mask_grids_and_files, get_vx_masks_for_mode, setup_logging,
-    render_metplus_confs, make_var_list, run_metplus, log_metplus_run_stats
+    render_metplus_confs, make_var_list, run_metplus, log_metplus_run_stats, set_met_nc_compress
 )
 from set_leadhrs import set_leadhrs
 
@@ -176,6 +176,7 @@ def mode(config_file,cdate,field_group,obtype):
                'merge_flag': modecfg["MERGE_FLAG"],
                }
 
+    set_met_nc_compress(cfg, "mode")
     numprocs=int(modecfg['NPROCS'])
     conf_files = render_metplus_confs(cfg,settings,metplus_config_tmpl_fn,vx_leadhr_list,
                                       len(vx_leadhr_list))

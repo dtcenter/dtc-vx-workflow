@@ -16,7 +16,7 @@ from pathlib import Path
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-    eval_metplus_dt_tmpl, render_metplus_confs, setup_logging
+    eval_metplus_dt_tmpl, render_metplus_confs, setup_logging, set_met_nc_compress
 )
 
 
@@ -117,6 +117,7 @@ def ascii2nc_obs(config_file, cdate, obtype):
     conf_file = render_metplus_confs(cfg, settings, metplus_config_tmpl_fn, vx_leadhr_list, 1)
     lgr.debug(f"{conf_file=}")
 
+    set_met_nc_compress(cfg)
     lgr.info(f"Running {metplus_tool_camel_case} with METplus")
     run_metplus(cfg["user"]["METPLUS_COMMON_CONF"], conf_file[0])
 

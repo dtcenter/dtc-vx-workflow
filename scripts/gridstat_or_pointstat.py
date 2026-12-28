@@ -21,7 +21,7 @@ import uwtools.api.config as uwconfig
 from python_utils import (
     get_ensmem_info, get_vx_mask_grids_and_files, setup_logging,
     render_metplus_confs, make_var_list, merge_field_configs, run_metplus,
-    log_metplus_run_stats, log_output_size
+    log_metplus_run_stats, log_output_size, set_met_nc_compress
 )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -191,6 +191,7 @@ def gridstat_or_pointstat(config_file,cdate,obs_dir,field_group,obtype,accum_hh,
 
     # Need to load gridstat or pointstat config section depending on what we're running
     taskcfg = cfg[metplus_tool_camel_case.lower()]
+    set_met_nc_compress(cfg, metplus_tool_camel_case.lower())
 
     if do_ens:
         output_dir=Path(exptdir, cdate, ensmem, "metprd", metplus_tool_camel_case)
