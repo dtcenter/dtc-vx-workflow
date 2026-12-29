@@ -163,7 +163,7 @@ metatask_GenEnsProd_EnsembleStat_REFC_RETOP:
         sh_mrms_obs_available: &all_get_obs_mrms_complete
           attrs:
             shell: /bin/bash
-          command: '&USHdir;/check_flag_file_presence.sh
+          command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
             "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
             "get_obs_mrms_*_complete.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
@@ -214,7 +214,7 @@ metatask_GenEnsProd_EnsembleStat_SFC_UPA:
         sh_pb2nc_sfc_upa_complete: &all_pb2nc_obs_sfc_upa_complete
           attrs:
             shell: /bin/bash
-          command: '&USHdir;/check_flag_file_presence.sh
+          command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
             "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
             "{{ verification.VX_OBTYPE_SFC_UPA }}_nc_obs_*_ready.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'

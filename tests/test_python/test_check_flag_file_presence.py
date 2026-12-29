@@ -38,13 +38,28 @@ class Testing(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
 
     def test_flag_file_missing(self) -> None:
-        """ The check fails, listing the missing flag file, if there is no flag
-        file for one of the obs days (even if there is one for a day in between). """
+        """ The check fails, without printing anything, if there is no flag file
+        for one of the obs days (even if there is one for a day in between). """
         self._touch_flag_files("20240429", "20240430")
         result = self._run(str(self.flag_dir), PATTERN, "20240429", "20240501")
         self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout, "")
+
+    def test_flag_file_missing_verbose(self) -> None:
+        """ With --verbose, the check also lists every missing flag file, and
+        only those, on stderr. """
+        self._touch_flag_files("20240430")
+        result = self._run("--verbose", str(self.flag_dir), PATTERN,
+                           "20240429", "20240430", "20240501")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(PATTERN.replace("*", "20240429"), result.stderr)
         self.assertIn(PATTERN.replace("*", "20240501"), result.stderr)
-        self.assertNotIn(PATTERN.replace("*", "20240429"), result.stderr)
+        self.assertNotIn(PATTERN.replace("*", "20240430"), result.stderr)
+        # It still passes, silently, when nothing is missing.
+        result = self._run("--verbose", str(self.flag_dir), PATTERN, "20240430")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, "")
 
     def test_flag_files_dir_missing(self) -> None:
         """ The check fails if the flag files directory does not exist. """
@@ -62,6 +77,7 @@ class Testing(unittest.TestCase):
         """ The script exits with status 2 if no obs days are given or if the
         pattern does not contain exactly one "*". """
         self.assertEqual(self._run(str(self.flag_dir), PATTERN).returncode, 2)
+        self.assertEqual(self._run("--verbose", str(self.flag_dir), PATTERN).returncode, 2)
         for pattern in ["get_obs_mrms_complete.txt", "get_obs_*_*_complete.txt"]:
             with self.subTest(pattern=pattern):
                 self.assertEqual(self._run(str(self.flag_dir), pattern, "20240429").returncode, 2)

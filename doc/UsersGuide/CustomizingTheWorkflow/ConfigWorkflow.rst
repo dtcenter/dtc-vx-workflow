@@ -372,7 +372,7 @@ These variables are flags that indicate whether to print more detailed messages.
    Flag that determines whether the experiment generation and workflow task scripts print out extra informational messages. Valid values: ``True`` | ``False``
 
 ``DEBUG``: (Default: false)
-   Flag that determines whether to print out very detailed debugging messages.  Note that if DEBUG is set to true, then VERBOSE will also be reset to true if it isn't already. Valid values: ``True`` | ``False``
+   Flag that determines whether to print out very detailed debugging messages.  Note that if DEBUG is set to true, then VERBOSE will also be reset to true if it isn't already. It also makes the workflow's dependency checks list the obs flag files they are still waiting for each time the workflow is launched (with Rocoto, in the output of ``rocotorun``); this is off by default because in a large experiment the list is very long. Valid values: ``True`` | ``False``
 
 .. _ensemble:
 
