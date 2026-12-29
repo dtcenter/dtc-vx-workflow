@@ -5,6 +5,8 @@ workflow:
   DATE_FIRST_CYCL: '2026042712'
   DATE_LAST_CYCL: '2026053112'
   FCST_LEN_HRS: 42
+  # The 3-km grid spacing of the REFS members, for the NMEP and EAS Gaussian smoothers
+  FCST_GRID_DX: 3
   PREEXISTING_DIR_METHOD: quit
   taskgroups:
   - parm/wflow/get_obs.yaml
@@ -21,11 +23,13 @@ ensemble:
   EAS:
     FLAG_EAS: True
     FLAG_EAS_WIDTH: True
-    GAUSSIAN_DX: 3
+    # Old setting, replaced by workflow.FCST_GRID_DX:
+    # GAUSSIAN_DX: 3
     GAUSSIAN_RADIUS: 20 # Per EAS paper https://doi.org/10.1175/WAF-D-18-0035.1
   NMEP:
     FLAG_NMEP: True
-    GAUSSIAN_DX: 3
+    # Old setting, replaced by workflow.FCST_GRID_DX:
+    # GAUSSIAN_DX: 3
     GAUSSIAN_RADIUS: 20
 verification:
   VX_FCST_MODEL_NAME: REFS
