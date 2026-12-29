@@ -349,6 +349,15 @@ Forecast Parameters
 
    By setting ``FCST_LEN_HRS: -1``, the experiment will derive the values of ``FCST_LEN_HRS`` (18) and ``LONG_FCST_LEN_HRS`` (48) for each cycle date. 
 
+``FCST_GRID_DX``: (Default: null)
+   The grid spacing of the forecast grid, in km. MET's Gaussian smoothers convert their ``GAUSSIAN_RADIUS`` (in km) to grid points by dividing it by ``FCST_GRID_DX``; all gridded verification is done on the forecast grid, so this is the only grid spacing they need. It has no default, so that the smoothing is never silently wrong for the grid (MET's own default, 81.27 km, is meant for a much coarser grid). Experiment generation fails if it is not set and any of these smoothers is used:
+
+   * ``ensemble: NMEP``, if ``FLAG_NMEP`` is true and ``METHOD`` is ``GAUSSIAN`` or ``MAXGAUSS``
+   * ``ensemble: EAS``, if ``FLAG_EAS`` is true (MET always smooths EAS)
+   * ``regriddataplane``, if the workflow includes the RegridDataPlane task and ``REGRID_METHOD`` is ``GAUSSIAN`` or ``MAXGAUSS``
+
+   It replaces the ``GAUSSIAN_DX`` settings of those sections.
+
 .. _preexisting-dirs:
 
 Pre-Existing Directory Parameter
@@ -1057,11 +1066,8 @@ This section describes the valid ``regriddataplane:`` config settings.
 ``REGRID_METHOD``: (Default: ``MAXGAUSS``)
    Regridding method. See https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/reformat_grid.html#optional-arguments-for-regrid-data-plane for valid options
 
-``GAUSSIAN_DX``: (Default: 81.271)
-   Overrides default settings for Gaussian smoothing. Only used if REGRID_METHOD=MAXGAUSS
-
-``GAUSSIAN_RADIUS``: (Default: 120)
-   Overrides default settings for Gaussian smoothing. Only used if REGRID_METHOD=MAXGAUSS
+``GAUSSIAN_RADIUS``: (Default: 20)
+   The standard deviation (sigma) of the Gaussian smoother, in km (an integer). Only used if ``REGRID_METHOD`` is ``GAUSSIAN`` or ``MAXGAUSS``, which also need ``workflow: FCST_GRID_DX``: MET uses a sigma of ``GAUSSIAN_RADIUS / FCST_GRID_DX`` grid points of the forecast grid, onto which the obs are regridded.
 
 
 

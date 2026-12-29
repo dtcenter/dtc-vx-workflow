@@ -280,8 +280,8 @@ def render_metplus_confs(cfg,settings,template_fn,vx_leadhr_list,nprocs,extra=No
 
 
 def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=None,
-                          neighborhood=True, nbrhd_width=None, do_nmep=False, do_eas=False,
-                          nmep_method="GAUSSIAN", nmep_width=1, nmep_shape="CIRCLE",
+                          neighborhood=True, nbrhd_width=None, do_nep=True, do_nmep=False,
+                          do_eas=False, nmep_method="GAUSSIAN", nmep_width=1, nmep_shape="CIRCLE",
                           nmep_vld_thresh=0.0):
     """Render the FCST/OBS variable list for ensemble-probability (ensprob) verification of the
     ensemble-probability fields produced by GenEnsProd.
@@ -299,7 +299,7 @@ def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=
          (THRESH=prob_thresh, base obs_options only, no ``prob = FALSE`` and no neighborhood
          clause), grouped per threshold in the order EAS, NEP, NMEP:
            - ENS_EAS  (when ``do_eas``)  -- ensemble agreement scale
-           - ENS_NEP  (always)           -- neighborhood ensemble probability
+           - ENS_NEP  (when ``do_nep``)  -- neighborhood ensemble probability
            - ENS_NMEP (when ``do_nmep``) -- neighborhood maximum ensemble probability
          These are emitted for both GridStat and PointStat. GenEnsProd writes one NEP and one
          NMEP field per neighborhood width, so if ``nbrhd_width`` is a list, NEP and NMEP are
@@ -424,21 +424,24 @@ def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=
                         f"ENS_FREQ_{thresh_name}",
                         None if treat_as_prob else "prob = FALSE;", obs_opts_list)
 
-    # Neighborhood/agreement-scale probability methods (pass 3). NEP is always produced by
-    # GenEnsProd (ENSEMBLE_FLAG_NEP is hardcoded TRUE); NMEP/EAS only when their flags are set.
-    methods = (["ENS_EAS"] if do_eas else []) + ["ENS_NEP"] + (["ENS_NMEP"] if do_nmep else [])
+    # Neighborhood/agreement-scale probability methods (pass 3), each only when its flag is set.
+    methods = ((["ENS_EAS"] if do_eas else []) + (["ENS_NEP"] if do_nep else [])
+               + (["ENS_NMEP"] if do_nmep else []))
     if isinstance(nmep_width, (list, tuple)):
         raise ValueError(
             "make_ensprob_var_list: a list-valued NMEP smoother width is not supported (GenEnsProd "
             f"would emit one NMEP field per width); got nmep_width={nmep_width!r}")
-    # NEP and NMEP names embed the neighborhood size, so nbrhd_width is required (NEP always runs).
-    if nbrhd_width is None:
+    # NEP and NMEP names embed the neighborhood size, so nbrhd_width is required for them.
+    if nbrhd_width is None and (do_nep or do_nmep):
         raise ValueError(
             "make_ensprob_var_list: nbrhd_width is required (e.g. genensprod.NBRHD_PROB_WIDTH) "
             "because NEP/NMEP field names embed the neighborhood size NBRHD{width**2}")
-    nbrhd_widths = [int(w) for w in
-                    (nbrhd_width if isinstance(nbrhd_width, (list, tuple)) else [nbrhd_width])]
-    if not nbrhd_widths:
+    if not (do_nep or do_nmep):
+        nbrhd_widths = []
+    else:
+        nbrhd_widths = [int(w) for w in
+                        (nbrhd_width if isinstance(nbrhd_width, (list, tuple)) else [nbrhd_width])]
+    if (do_nep or do_nmep) and not nbrhd_widths:
         raise ValueError("make_ensprob_var_list: nbrhd_width must contain at least one width")
     for entry in vx_config_dict[field_group]:
         lgr.debug(f"{entry=}")
@@ -456,8 +459,9 @@ def make_ensprob_var_list(vx_config_dict, field_group, level="all", prob_thresh=
                     fields.append(("ENS_EAS", f"ENS_EAS_{thresh_name}", [base_obs_opts]))
                 for width in nbrhd_widths:
                     nbrhd_tag = f"_NBRHD{width ** 2}"
-                    fields.append(("ENS_NEP", f"ENS_NEP_{thresh_name}{nbrhd_tag}",
-                                   [base_obs_opts]))
+                    if "ENS_NEP" in methods:
+                        fields.append(("ENS_NEP", f"ENS_NEP_{thresh_name}{nbrhd_tag}",
+                                       [base_obs_opts]))
                     if "ENS_NMEP" in methods:
                         nmep_obs_opts = [base_obs_opts]
                         if neighborhood:

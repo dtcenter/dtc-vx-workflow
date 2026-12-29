@@ -254,6 +254,14 @@ def check_for_obsolete_settings(cfg):
                 "TEST_ALT_EXTRN_MDL_SYSBASEDIR_LBCS", "EXTRN_MDL_DATA_STORES"):
         if key in cfg.get("platform"):
             msg+=f"platform:{key} has been removed (it was not used); remove this setting\n"
+    # The grid spacing of the Gaussian smoothers is now a single setting, since it is always
+    # that of the forecast grid.
+    for path, sect_cfg in (("ensemble:NMEP", (cfg.get("ensemble") or {}).get("NMEP")),
+                           ("ensemble:EAS", (cfg.get("ensemble") or {}).get("EAS")),
+                           ("regriddataplane", cfg.get("regriddataplane"))):
+        if isinstance(sect_cfg, dict) and "GAUSSIAN_DX" in sect_cfg:
+            msg+=f"{path}:GAUSSIAN_DX has been replaced by workflow:FCST_GRID_DX (the forecast\n"
+            msg+="grid spacing, in km, used by all the Gaussian smoothers); remove this setting\n"
     if vf:=cfg.get("verification"):
         if bad:=vf.get("FCST_SUBDIR_TEMPLATE"):
             msg+=f"verification: contains deprecated key `FCST_SUBDIR_TEMPLATE`:\n{bad}\n"
@@ -262,6 +270,57 @@ def check_for_obsolete_settings(cfg):
         logger.critical("The following problems with your config must be fixed:")
         logger.critical(msg)
         raise KeyError("Invalid key(s) found in config.yaml file; see above messages for details")
+
+
+# The smoothing methods (MET interp/regrid methods) that apply a Gaussian smoother, and so need
+# the grid spacing (workflow.FCST_GRID_DX).
+GAUSSIAN_METHODS = ("GAUSSIAN", "MAXGAUSS")
+
+
+def check_fcst_grid_dx(cfg, genensprod_in_wflow, regriddataplane_in_wflow):
+    """Check that workflow.FCST_GRID_DX is set if any Gaussian smoother in the workflow uses it.
+
+    MET's Gaussian smoothers convert their radius (in km) to grid points by dividing it by the
+    grid spacing.  FCST_GRID_DX has no default, so that a smoother is never silently set up for
+    the wrong grid.  It is needed by:
+
+    - NMEP, if ensemble.NMEP.FLAG_NMEP is true and its METHOD is GAUSSIAN or MAXGAUSS
+    - EAS, if ensemble.EAS.FLAG_EAS is true (MET always smooths EAS)
+    - RegridDataPlane, if regriddataplane.REGRID_METHOD is GAUSSIAN or MAXGAUSS
+
+    NMEP and EAS count only if the workflow has GenEnsProd tasks, and RegridDataPlane only if it
+    has the RegridDataPlane task.
+
+    Args:
+        cfg (dict): The experiment config.
+        genensprod_in_wflow (bool): Whether the workflow contains GenEnsProd tasks.
+        regriddataplane_in_wflow (bool): Whether the workflow contains the RegridDataPlane task.
+
+    Raises:
+        ValueError: If FCST_GRID_DX is needed but not set, or is set but not a positive number.
+    """
+    dx = cfg["workflow"].get("FCST_GRID_DX")
+    if dx is not None and (isinstance(dx, bool) or not isinstance(dx, (int, float)) or dx <= 0):
+        raise ValueError(f"workflow:FCST_GRID_DX must be a positive number (in km); got {dx!r}")
+
+    users = []
+    if genensprod_in_wflow:
+        enscfg = cfg["ensemble"]
+        nmep = enscfg["NMEP"]
+        if nmep["FLAG_NMEP"] and str(nmep["METHOD"]).upper() in GAUSSIAN_METHODS:
+            users.append(f"ensemble:NMEP (FLAG_NMEP is true and METHOD is {nmep['METHOD']})")
+        if enscfg["EAS"]["FLAG_EAS"]:
+            users.append("ensemble:EAS (FLAG_EAS is true; MET always smooths EAS)")
+    if regriddataplane_in_wflow:
+        method = cfg["regriddataplane"]["REGRID_METHOD"]
+        if str(method).upper() in GAUSSIAN_METHODS:
+            users.append(f"regriddataplane (REGRID_METHOD is {method})")
+    if users and dx is None:
+        raise ValueError(
+            "workflow:FCST_GRID_DX (the grid spacing of the forecast grid, in km) must be set,\n"
+            "since these Gaussian smoothers use it:\n  " + "\n  ".join(users) + "\n"
+            "MET's smoothers convert their GAUSSIAN_RADIUS (in km) to grid points by dividing it\n"
+            "by FCST_GRID_DX; it has no default so that they are never set up for the wrong grid.")
 
 
 # Paths of the keys that check_for_unknown_keys() accepts in the user config,
@@ -1005,6 +1064,15 @@ def setup(ushdir, user_config_fn="config.yaml", debug: bool = False):
     if not fgs_to_verify:
         for metatask in metatasks_for_all_fgs:
             rocoto_config["tasks"].pop(metatask)
+
+    # Now that the workflow has only the tasks it will run, check that the
+    # forecast grid spacing is set if any of them uses a Gaussian smoother.
+    check_fcst_grid_dx(
+        expt_config,
+        genensprod_in_wflow=rocoto_tasks_contain(rocoto_config["tasks"],
+                                                 "task_run_MET_GenEnsProd_"),
+        regriddataplane_in_wflow=rocoto_tasks_contain(rocoto_config["tasks"],
+                                                      "task_run_RegridDataPlane_"))
 
     #
     # -----------------------------------------------------------------------

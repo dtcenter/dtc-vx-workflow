@@ -129,7 +129,9 @@ def regrid_data_plane(config_file,cdate,field_group,obtype):
                'vx_leadhr_list': ', '.join(map(str,vx_leadhr_list)),
                # Interpolation information
                'regrid_method': rdpcfg['REGRID_METHOD'],
-               'gaussian_dx': rdpcfg['GAUSSIAN_DX'],
+               # The Gaussian smoothers (REGRID_METHOD GAUSSIAN or MAXGAUSS) work on the forecast
+               # grid, onto which the obs are regridded; setup.py requires FCST_GRID_DX for them.
+               'gaussian_dx': cfg['workflow']['FCST_GRID_DX'],
                'gaussian_radius': rdpcfg['GAUSSIAN_RADIUS'],
                # Input and output directory/file information.
                'metplus_config_fn': metplus_config_fn,

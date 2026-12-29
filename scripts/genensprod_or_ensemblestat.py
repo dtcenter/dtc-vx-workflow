@@ -205,25 +205,31 @@ def genensprod_or_ensemblestat(
                                          taskcfg.get("fields"),
                                          exclude=vxcfg.get("VX_FIELDS_EXCLUDE"))
 
-    # Populate the flags that will be added for various probabilistic metrics
+    # Populate the flags that will be added for various probabilistic metrics.  The Gaussian
+    # smoothers of NMEP and EAS take the forecast grid spacing from workflow.FCST_GRID_DX, which
+    # setup.py requires to be set when they are used.
+    fcst_grid_dx=cfg["workflow"]["FCST_GRID_DX"]
     method_flags=''
+    # NEP settings
+    flag_nep = "TRUE" if enscfg["NEP"]["FLAG_NEP"] else "FALSE"
+    method_flags+=f"GEN_ENS_PROD_ENSEMBLE_FLAG_NEP = {flag_nep}\n\n"
     # NMEP settings
     nmepcfg=enscfg['NMEP']
     if nmepcfg.get("FLAG_NMEP"):
+        method_flags+="GEN_ENS_PROD_ENSEMBLE_FLAG_NMEP = TRUE\n"
         for flag in nmepcfg:
             if flag == "FLAG_NMEP":
-                if nmepcfg["FLAG_NMEP"]:
-                    method_flags+="GEN_ENS_PROD_ENSEMBLE_FLAG_NMEP = TRUE\n"
                 continue
             method_flags+=f"GEN_ENS_PROD_NMEP_SMOOTH_{flag} = {nmepcfg[flag]}\n"
+        if fcst_grid_dx is not None:
+            method_flags+=f"GEN_ENS_PROD_NMEP_SMOOTH_GAUSSIAN_DX = {fcst_grid_dx}\n"
         method_flags+="\n"
     # EAS settings
     eascfg=enscfg['EAS']
     if eascfg.get("FLAG_EAS"):
+        method_flags+="GEN_ENS_PROD_ENSEMBLE_FLAG_EAS = TRUE\n"
         for flag in eascfg:
             if flag == "FLAG_EAS":
-                if eascfg["FLAG_EAS"]:
-                    method_flags+="GEN_ENS_PROD_ENSEMBLE_FLAG_EAS = TRUE\n"
                 continue
             # Whether to also write the EAS width used at each point (an ensemble_flag setting,
             # not an eas_prob one, so it does not get the EAS_PROB_ prefix below).
@@ -232,6 +238,7 @@ def genensprod_or_ensemblestat(
                 method_flags+=f"GEN_ENS_PROD_ENSEMBLE_FLAG_EAS_WIDTH = {eas_width_flag}\n"
                 continue
             method_flags+=f"GEN_ENS_PROD_EAS_PROB_{flag} = {eascfg[flag]}\n"
+        method_flags+=f"GEN_ENS_PROD_EAS_PROB_GAUSSIAN_DX = {fcst_grid_dx}\n"
         method_flags+="\n"
 
     # Create the entries for forecast and variable names to pass to METplus conf file.
