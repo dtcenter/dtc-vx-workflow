@@ -5,6 +5,11 @@ workflow:
   DATE_FIRST_CYCL: '2026042712'
   DATE_LAST_CYCL: '2026053112'
   FCST_LEN_HRS: 36
+  # To reproduce this experiment's Gaussian smoothing, which used MET's defaults (the old
+  # ensemble NMEP/EAS GAUSSIAN_DX: 81.27, GAUSSIAN_RADIUS: 120).  This is not the real grid
+  # spacing (3 km), but MET's smoothing depends only on GAUSSIAN_RADIUS / FCST_GRID_DX, so
+  # these values give the same sigma (about 1.48 grid points).
+  FCST_GRID_DX: 81.27
   PREEXISTING_DIR_METHOD: rename
   taskgroups:
   - parm/wflow/get_obs.yaml
@@ -20,8 +25,15 @@ ensemble:
   ENS_TIME_LAG_HRS: !list '[ 0, 0, 0, 0, 0, 0, 6, 6, 12, 12 ]'
   EAS:
     FLAG_EAS: True
+    # The defaults when this experiment was run (old settings: WIDTH: '[ 3, 5, 7, 9, 11, 13, 15 ]',
+    # GAUSSIAN_DX: 81.27, GAUSSIAN_RADIUS: 120; see workflow.FCST_GRID_DX)
+    WIDTH: '[ 3, 5, 7, 9, 11, 13, 15 ]'
+    GAUSSIAN_RADIUS: 120
   NMEP:
     FLAG_NMEP: True
+    # The default when this experiment was run (old settings: GAUSSIAN_DX: 81.27,
+    # GAUSSIAN_RADIUS: 120; see workflow.FCST_GRID_DX)
+    GAUSSIAN_RADIUS: 120
 verification:
   VX_FCST_MODEL_NAME: SPC_REFS
   VX_FIELD_GROUPS:
