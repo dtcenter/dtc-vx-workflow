@@ -142,14 +142,14 @@ task_run_MET_Point2Grid_GOESAOD:
       sh_goesaod_obs_available:
         attrs:
           shell: /bin/bash
-        command: '&USHdir;/check_flag_file_presence.sh
+        command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
           "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
           "get_obs_goesaod_*_complete.txt"
           {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
       sh_goesadp_obs_available:
         attrs:
           shell: /bin/bash
-        command: '&USHdir;/check_flag_file_presence.sh
+        command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
           "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
           "get_obs_goesadp_*_complete.txt"
           {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
@@ -182,7 +182,7 @@ metatask_PcpCombine_APCP_all_accums_obs_CCPA:
         sh_ccpa_obs_available:
           attrs:
             shell: /bin/bash
-          command: '&USHdir;/check_flag_file_presence.sh
+          command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
             "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
             "get_obs_ccpa_*_complete.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL|join(" ") }}'
@@ -215,7 +215,7 @@ metatask_PcpCombine_ASNOW_all_accums_obs_NOHRSC:
         sh_nohrsc_obs_available:
           attrs:
             shell: /bin/bash
-          command: '&USHdir;/check_flag_file_presence.sh
+          command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
             "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
             "get_obs_nohrsc_*_complete.txt"
             {{ workflow.OBS_DAYS_ALL_CYCLES_CUMUL|join(" ") }}'

@@ -119,7 +119,7 @@ metatask_GridStat_REFC_RETOP_all_mems:
           sh_mrms_available:
             attrs:
               shell: /bin/bash
-            command: '&USHdir;/check_flag_file_presence.sh
+            command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
               "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
               "get_obs_mrms_*_complete.txt"
               {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'
@@ -162,7 +162,7 @@ metatask_PointStat:
           sh_pb2nc_complete:
             attrs:
               shell: /bin/bash
-            command: '&USHdir;/check_flag_file_presence.sh
+            command: '&USHdir;/check_flag_file_presence.sh{% if workflow.DEBUG %} --verbose{% endif %}
               "{{ workflow.WFLOW_FLAG_FILES_DIR }}"
               "#METAOBTYPE#_nc_obs_*_ready.txt"
               {{ workflow.OBS_DAYS_ALL_CYCLES_INST|join(" ") }}'

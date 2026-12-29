@@ -18,7 +18,9 @@ from .environment import (
 from .logging import setup_logging
 from .print_input_args import print_input_args
 from .print_msg import print_err_msg_exit
-from .run_command import run_command, run_metplus
+from .run_command import (
+    run_command, run_metplus, MetplusRunStats, log_metplus_run_stats, log_output_size
+)
 from .config_parser import (
     load_json_config,
     cfg_to_json_str,
@@ -55,6 +57,7 @@ from .unknown_config_keys import find_unknown_config_keys
 from .vx_mask_files import (
     check_vx_mask_settings, get_vx_mask_grids_and_files, get_vx_masks_for_mode
 )
+from .wflow_git_info import WflowGitInfo, get_wflow_git_info
 from .vx_field_groups import (
     VALID_OBTYPES_BY_VALID_FG, CUMULATIVE_FGS, get_valid_fgs, get_valid_obtypes,
     get_obtype_for_each_valid_fg, get_obtype_used_by_each_fg_to_verify, get_obtypes_used_in_expt

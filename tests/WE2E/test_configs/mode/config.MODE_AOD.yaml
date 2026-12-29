@@ -9,6 +9,8 @@ workflow:
   DATE_LAST_CYCL: '2023071712'
   INCR_CYCL_FREQ: 6
   FCST_LEN_HRS: 6
+  # The RRFS CONUS forecast grid has 3-km spacing (used by RegridDataPlane's MAXGAUSS smoother)
+  FCST_GRID_DX: 3
   PREEXISTING_DIR_METHOD: rename
   taskgroups:
     - parm/wflow/get_obs.yaml
@@ -52,8 +54,9 @@ regriddataplane:
     memory: '30G'
   NPROCS: 8
   REGRID_METHOD: MAXGAUSS
-  GAUSSIAN_DX: 12
-  GAUSSIAN_RADIUS: 18
+  # About the same smoothing as before FCST_GRID_DX replaced GAUSSIAN_DX (12/18 gave 1.5 grid
+  # points, about 4.5 km); GAUSSIAN_RADIUS must be an integer
+  GAUSSIAN_RADIUS: 4
 mode:
   execution:
     walltime: 01:00:00

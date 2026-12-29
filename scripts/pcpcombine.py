@@ -19,7 +19,8 @@ from typing import Optional
 import uwtools.api.config as uwconfig
 
 from python_utils import (
-    get_ensmem_info, run_metplus, render_metplus_confs, setup_logging
+    get_ensmem_info, run_metplus, log_metplus_run_stats, render_metplus_confs,
+    setup_logging
 )
 from set_leadhrs import set_leadhrs
 from set_vx_params import set_vx_params
@@ -273,7 +274,8 @@ def pcpcombine(
     lgr.debug(f"{mpargs=}")
     # Call run_metplus function for as many processors as specified
     with Pool(processes=numprocs) as pool:
-        pool.starmap(run_metplus,mpargs)
+        run_stats = pool.starmap(run_metplus,mpargs)
+    log_metplus_run_stats(lgr, run_stats)
 
     lgr.info(f"{metplus_tool_camel_case} completed successfully.")
 

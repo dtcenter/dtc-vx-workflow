@@ -92,3 +92,14 @@ class TestCheckForObsoleteSettings(unittest.TestCase):
         self.assertIn(
             "verification_resources:execution:ensemble has unknown key(s) ['typo']",
             message)
+
+    def test_gaussian_dx_replaced(self):
+        """The GAUSSIAN_DX settings of NMEP, EAS and RegridDataPlane are each
+        reported as replaced by workflow:FCST_GRID_DX."""
+        config = self._make_config()
+        config["ensemble"] = {"NMEP": {"GAUSSIAN_DX": 3}, "EAS": {"GAUSSIAN_DX": 3}}
+        config["regriddataplane"] = {"GAUSSIAN_DX": 12}
+        message = self._get_message(config)
+        for path in ("ensemble:NMEP", "ensemble:EAS", "regriddataplane"):
+            self.assertIn(f"{path}:GAUSSIAN_DX has been replaced by workflow:FCST_GRID_DX",
+                          message)

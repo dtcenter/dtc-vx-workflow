@@ -96,6 +96,7 @@ The |topdir| structure follows the standards laid out in the :term:`NCEP` Centra
    │   │   └── vx_masks/
    │   │       ├── AZCA.poly
    │   │       ├── EAST_OF_ROCKIES.poly
+   │   │       ├── ROCKIES.poly
    │   │       └── plot_met_poly_points.py
    │   └── wflow/
    │       ├── default_workflow.yaml

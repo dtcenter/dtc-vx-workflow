@@ -101,6 +101,25 @@ Workflow Directories
    The path to the METplus common config file, i.e. the file containing settings shared by all the
    METplus tools.  The workflow passes it to METplus before each tool's own config file.
 
+Workflow Version
+--------------------------
+
+To help reproduce an experiment later, ``ush/setup.py`` records the git version of the ``dtc-vx-workflow`` clone that generated it in the experiment's ``var_defns.yaml`` file. These settings are set automatically and cannot be set in the user's configuration file. If the version cannot be determined (e.g., the clone is not a git repository or ``git`` is not available), they are left empty and a warning is logged.
+
+``WFLOW_GIT_HASH``:
+   The full hash of the commit checked out in the clone.
+
+``WFLOW_GIT_BRANCH``:
+   The name of the branch checked out in the clone, or ``HEAD`` if no branch is checked out.
+
+``WFLOW_GIT_DIRTY``:
+   Whether tracked files in the clone had uncommitted changes (staged or not) when the experiment was generated.
+
+``WFLOW_GIT_DIFF_FP``:
+   If ``WFLOW_GIT_DIRTY`` is true, the path to the file in the experiment directory (``wflow_git_diff.patch``) that contains those changes, relative to ``WFLOW_GIT_HASH``; otherwise, empty. To reproduce the code, check out ``WFLOW_GIT_HASH`` and run ``git apply`` on this file. Untracked files are not included, but a warning listing them is logged when the experiment is generated.
+
+Each job also logs the git version of the clone it runs with and warns if it differs from ``WFLOW_GIT_HASH``, e.g., because a different commit was checked out after the experiment was generated.
+
 .. _PlatformConfig:
 
 .. _user:
@@ -330,6 +349,15 @@ Forecast Parameters
 
    By setting ``FCST_LEN_HRS: -1``, the experiment will derive the values of ``FCST_LEN_HRS`` (18) and ``LONG_FCST_LEN_HRS`` (48) for each cycle date. 
 
+``FCST_GRID_DX``: (Default: null)
+   The grid spacing of the forecast grid, in km. MET's Gaussian smoothers convert their ``GAUSSIAN_RADIUS`` (in km) to grid points by dividing it by ``FCST_GRID_DX``; all gridded verification is done on the forecast grid, so this is the only grid spacing they need. It has no default, so that the smoothing is never silently wrong for the grid (MET's own default, 81.27 km, is meant for a much coarser grid). Experiment generation fails if it is not set and any of these smoothers is used:
+
+   * ``ensemble: NMEP``, if ``FLAG_NMEP`` is true and ``METHOD`` is ``GAUSSIAN`` or ``MAXGAUSS``
+   * ``ensemble: EAS``, if ``FLAG_EAS`` is true (MET always smooths EAS)
+   * ``regriddataplane``, if the workflow includes the RegridDataPlane task and ``REGRID_METHOD`` is ``GAUSSIAN`` or ``MAXGAUSS``
+
+   It replaces the ``GAUSSIAN_DX`` settings of those sections.
+
 .. _preexisting-dirs:
 
 Pre-Existing Directory Parameter
@@ -353,7 +381,7 @@ These variables are flags that indicate whether to print more detailed messages.
    Flag that determines whether the experiment generation and workflow task scripts print out extra informational messages. Valid values: ``True`` | ``False``
 
 ``DEBUG``: (Default: false)
-   Flag that determines whether to print out very detailed debugging messages.  Note that if DEBUG is set to true, then VERBOSE will also be reset to true if it isn't already. Valid values: ``True`` | ``False``
+   Flag that determines whether to print out very detailed debugging messages.  Note that if DEBUG is set to true, then VERBOSE will also be reset to true if it isn't already. It also makes the workflow's dependency checks list the obs flag files they are still waiting for each time the workflow is launched (with Rocoto, in the output of ``rocotorun``); this is off by default because in a large experiment the list is very long. Valid values: ``True`` | ``False``
 
 .. _ensemble:
 
@@ -988,10 +1016,18 @@ VX Parameters for Forecasts
    A tool's ``NPROCS`` also determines the number of cores requested for its jobs (one per
    process) and, by default, their memory (``execution.memory``).
 
+   To check whether these settings fit, look at the end of a task's log in ``$EXPTDIR/log``.  Each
+   job prints its elapsed time, the most memory it used at any one moment, its memory limit, and
+   how many of its processes were killed because it ran out of memory (the ``Job resources:``
+   line).  Jobs that run METplus tools also print the time and peak memory
+   of each METplus run, and a summary of them.  See :numref:`Section %s <TaskResources>` for
+   details.
 
+
+.. _TaskSpecificSections:
 
 Task-specific sections
-===================
+======================
 
 The following sections of the config file all apply to a specific workflow task, which usually runs a single MET/METplus task.
 Unlike the above sections, each of these sections contains an ``execution:`` subsection where runtime settings for that particular job can be set.
@@ -1044,11 +1080,8 @@ This section describes the valid ``regriddataplane:`` config settings.
 ``REGRID_METHOD``: (Default: ``MAXGAUSS``)
    Regridding method. See https://metplus.readthedocs.io/projects/met/en/latest/Users_Guide/reformat_grid.html#optional-arguments-for-regrid-data-plane for valid options
 
-``GAUSSIAN_DX``: (Default: 81.271)
-   Overrides default settings for Gaussian smoothing. Only used if REGRID_METHOD=MAXGAUSS
-
-``GAUSSIAN_RADIUS``: (Default: 120)
-   Overrides default settings for Gaussian smoothing. Only used if REGRID_METHOD=MAXGAUSS
+``GAUSSIAN_RADIUS``: (Default: 20)
+   The standard deviation (sigma) of the Gaussian smoother, in km (an integer). Only used if ``REGRID_METHOD`` is ``GAUSSIAN`` or ``MAXGAUSS``, which also need ``workflow: FCST_GRID_DX``: MET uses a sigma of ``GAUSSIAN_RADIUS / FCST_GRID_DX`` grid points of the forecast grid, onto which the obs are regridded.
 
 
 
